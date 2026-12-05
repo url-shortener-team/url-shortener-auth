@@ -83,14 +83,12 @@ ORM-запись. Уже загруженный в ту же сессию объ
 
 ## Создание и транзакция
 
-Внутри асинхронного сервиса с готовой фабрикой сессий и уже вычисленным хешем:
+Внутри метода сервиса, который принял открытый UoW как `self._uow`,
+при уже вычисленном хеше пароля:
 
 ```python
-from db.uow import UnitOfWork
-
-async with UnitOfWork(session_factory) as uow:
-    user = await uow.users.create(username="Alice", password_hash=password_hash)
-    await uow.commit()
+user = await self._uow.users.create(username="Alice", password_hash=password_hash)
+await self._uow.commit()
 ```
 
 `create` принимает хеш, а не исходный пароль. Для GitHub-аккаунта вместо хеша
@@ -103,10 +101,12 @@ async with UnitOfWork(session_factory) as uow:
 запись до сохранения, а выход без commit откатывает её. Репозиторий
 самостоятельно не выполняет commit или rollback и не открывает новую сессию.
 
-Ошибки ограничений пока распространяются как `SQLAlchemy IntegrityError`.
-Преобразование ошибок БД относится к завершающей части задачи PostgreSQL.
-Если ошибка flush перехвачена внутри открытого контекста, перед дальнейшими
-операциями необходимо вызвать `await uow.rollback()`.
+Ошибки драйвера и SQLAlchemy распространяются без преобразования.
+UoW выполняет rollback и закрывает сессию, а необработанная ошибка использует
+существующий общий HTTP-handler. Подробности — в
+[ошибках БД](errors.md#ошибки-базы-данных).
+Если SQLAlchemy-ошибка flush перехвачена внутри ещё открытого контекста,
+перед дальнейшими операциями необходимо вызвать `await uow.rollback()`.
 
 ## Доступ только из открытого UoW
 

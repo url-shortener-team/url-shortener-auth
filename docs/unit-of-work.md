@@ -6,28 +6,37 @@ Engine, глобальную сессию и подключение к FastAPI U
 
 ## Жизненный цикл
 
-Для каждой бизнес-операции создаётся новый экземпляр `UnitOfWork`.
-Внутри асинхронной функции при уже подготовленном engine и хеше пароля
-`password_hash`:
+В HTTP-запросе контекст открывает зависимость `UOWDep` из
+[core/dependencies.py](../src/core/dependencies.py). Сервис принимает
+уже открытый UoW в конструкторе и использует его репозитории:
 
 ```python
-from db.session import create_session_factory
+from uuid import UUID
+
+from core.dependencies import UOWDep
 from db.uow import UnitOfWork
 
-session_factory = create_session_factory(engine)
-async with UnitOfWork(session_factory) as uow:
-    user = await uow.users.create(username="Alice", password_hash=password_hash)
-    await uow.commit()
+
+class UserLookupService:
+    def __init__(self, uow: UnitOfWork) -> None:
+        self._uow = uow
+
+    async def get_username(self, user_id: UUID) -> str:
+        user = await self._uow.users.get_by_id(user_id)
+        return user.username
+
+
+async def get_user_lookup_service(uow: UOWDep) -> UserLookupService:
+    return UserLookupService(uow)
 ```
 
-В примере пользователь создаётся через репозиторий `uow.users`, затем
-транзакция сохраняется явно. Для простого чтения commit не требуется.
-Вход в контекст создаёт отдельную сессию; соединение с PostgreSQL и транзакция
-начинаются по мере необходимости при операциях с данными.
+Это шаблон связывания сервиса с зависимостью. Сервис не создаёт UoW
+и не входит повторно в `async with`. Для сохранения изменений он вызывает
+`await self._uow.commit()`; для чтения commit не требуется.
 
 | Операция | Поведение |
 | --- | --- |
-| `async with UnitOfWork(session_factory) as uow` | Открывает контекст с новой сессией |
+| `UOWDep` | Зависимость создаёт и открывает отдельный UoW для запроса |
 | `uow.users` | Предоставляет репозиторий пользователей внутри открытого контекста |
 | `uow.api_keys` | Предоставляет репозиторий API Keys в той же сессии |
 | `uow.refresh_tokens` | Предоставляет репозиторий Refresh Tokens в той же сессии |
@@ -35,10 +44,27 @@ async with UnitOfWork(session_factory) as uow:
 | `await uow.rollback()` | Откатывает текущую транзакцию; контекст остаётся открытым |
 | Выход из контекста | Откатывает незавершённую транзакцию и закрывает сессию |
 
+`get_database_settings` загружает обязательные `DatabaseSettings` и кеширует
+их в процессе. `get_uow` создаёт engine и фабрику сессий, открывает UoW,
+выдаёт его через `yield` и освобождает engine в `finally`.
+Engine принадлежит одному запросу; пул не сохраняется между запросами.
+БД не размещается в `lifespan` или `app.state`.
+
+`UOWDep` использует `Depends(get_uow, scope="function")`: контекст закрывается
+после выполнения ручки до отправки ответа. Ошибка закрытия поэтому может
+быть обработана как HTTP-ошибка. FastAPI кеширует зависимость внутри запроса:
+несколько зависимых сервисов получают один UoW; следующий запрос получает новый.
+Объекты ответа нужно сформировать до закрытия контекста.
+
+Вход в контекст создаёт отдельную сессию; соединение с PostgreSQL и транзакция
+начинаются при операциях с данными. PostgreSQL — обязательный компонент
+Auth Service, настройки и работающая БД необходимы для бизнес-операций.
+
 Успешный выход не вызывает commit. Без явного `await uow.commit()` новые
 и изменённые записи не сохраняются, даже если SQL уже выполнен через flush.
 Исключение из тела контекста не подавляется; при отмене asyncio-задачи
-незавершённые изменения также откатываются.
+незавершённые изменения также откатываются. Ошибки БД распространяются
+без преобразования; HTTP-ответ описан в [обработке ошибок](errors.md#ошибки-базы-данных).
 
 После явного commit или rollback внутри открытого контекста можно начать
 новую транзакцию следующей операцией. Уже выполненный commit окончателен:
@@ -71,8 +97,9 @@ async with UnitOfWork(session_factory) as uow:
 создание и отзыв сохраняются только общим `uow.commit()`.
 Их [методы и транзакции](repositories.md) описаны отдельно.
 
-Подключение фабрики UoW и освобождение engine в жизненном цикле FastAPI
-относятся к отдельному этапу. Пока веб-приложение работает без БД.
+В тестах слоя БД и самостоятельных сценариях владелец операции может явно
+открыть `async with UnitOfWork(session_factory)` и передать готовый UoW
+сервису. В HTTP-сценарии этим владеет `UOWDep`.
 
 ## Проверки
 
@@ -84,3 +111,8 @@ async with UnitOfWork(session_factory) as uow:
 rollback, ошибки commit, отмену задачи, независимость транзакций и возврат
 соединений в пул на PostgreSQL. Команды запуска приведены
 в [инструкции разработки](development.md#тесты-postgresql).
+
+[Тесты зависимости](../tests/test_app_dependencies.py) проверяют открытый
+контекст в конструкторе сервиса, кеширование на запрос и освобождение engine.
+[HTTP-проверки PostgreSQL](../tests/test_database_http_postgres.py) проверяют
+атомарность трёх репозиториев и безопасные ошибки через `UOWDep`.

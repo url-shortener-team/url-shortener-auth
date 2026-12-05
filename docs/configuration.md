@@ -3,7 +3,7 @@
 Настройки описаны в [core/config.py](../src/core/config.py) через Pydantic
 Settings. Локальный шаблон — [.env.example](../.env.example).
 
-## Поддерживаемые параметры
+## Параметры приложения
 
 | Переменная | Тип | По умолчанию | Назначение |
 | --- | --- | --- | --- |
@@ -11,16 +11,55 @@ Settings. Локальный шаблон — [.env.example](../.env.example).
 | `APP_DEBUG` | Boolean | `false` | Диагностический режим FastAPI |
 | `APP_DOCS_ENABLED` | Boolean | `true` | Доступность Swagger UI, ReDoc и OpenAPI |
 
+## Параметры PostgreSQL
+
+Отдельный класс `DatabaseSettings` загружает переменные с префиксом
+`POSTGRES_`. Его получает `get_database_settings` в `core/dependencies.py`;
+настройки кешируются в процессе и используются зависимостью `UOWDep`.
+PostgreSQL — обязательный компонент; режима работы бизнес-сервисов без БД нет.
+
+| Переменная | Тип | По умолчанию | Назначение |
+| --- | --- | --- | --- |
+| `POSTGRES_HOST` | Непустая строка | `localhost` | Адрес PostgreSQL |
+| `POSTGRES_PORT` | Целое число от 1 до 65535 | `5432` | Порт PostgreSQL |
+| `POSTGRES_DB` | Непустая строка | `url_shortener` | Имя базы данных |
+| `POSTGRES_USER` | Непустая строка | `app` | Пользователь БД |
+| `POSTGRES_PASSWORD` | Непустой `SecretStr` | Обязателен | Пароль пользователя БД |
+
+Пароль маскируется в строковом представлении настроек и JSON-сериализации.
+Рабочий пароль задаётся через окружение или локальный `.env`; значение
+в `.env.example` — образец для замены.
+
+Alembic использует те же `DatabaseSettings`; отдельный URL или пароль
+в `alembic.ini` не задаётся. Соединения фиксируют `timezone=UTC`
+и `search_path=public`; таблицы явно привязаны к схеме `auth`.
+Эти параметры соединения не являются дополнительными переменными окружения.
+Инструкции — в [документации миграций](migrations.md).
+
+## Пример локальной конфигурации
+
 Пример `.env`:
 
 ```dotenv
 APP_NAME="URL Shortener Auth Service"
 APP_DEBUG=false
 APP_DOCS_ENABLED=true
+
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=url_shortener
+POSTGRES_USER=app
+POSTGRES_PASSWORD=replace-with-local-password
 ```
 
-`.env` необязателен: текущий каркас может использовать значения по умолчанию.
-Реальные `.env` не хранятся в Git.
+Для запуска задайте обязательные настройки PostgreSQL, включая пароль,
+через окружение или `.env`. Сам файл не требуется, если переменные
+уже заданы в окружении. Отсутствие пароля останавливает разрешение зависимости
+до создания сервиса. Реальные `.env` не хранятся в Git.
+
+В тестах настройки подменяются через
+`application.dependency_overrides[get_database_settings]`, возвращая
+`DatabaseSettings(_env_file=None, ...)` для отдельной тестовой БД.
 
 ## Откуда берутся значения
 
@@ -69,5 +108,6 @@ APP_DOCS_ENABLED=false uv run --locked uvicorn main:app --app-dir src
 
 Новый параметр добавляется вместе с использующей его функциональностью:
 опишите тип и валидацию в `Settings`, обновите `.env.example` и этот документ.
-Настройки PostgreSQL, JWT и GitHub OAuth пока не реализованы и будут добавлены
-в соответствующих задачах.
+Настройки JWT и GitHub OAuth пока не реализованы и будут добавлены
+в соответствующих задачах. Использование фабрик PostgreSQL описано
+в [слое подключения](database.md).

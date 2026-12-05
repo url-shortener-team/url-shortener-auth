@@ -1,0 +1,61 @@
+from collections.abc import Callable
+from uuid import UUID
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from core.exceptions import NotFoundError
+from db.models.user import User
+
+
+class UserRepository:
+    def __init__(self, session_provider: Callable[[], AsyncSession]) -> None:
+        self._session_provider = session_provider
+
+    async def create(
+        self,
+        *,
+        username: str,
+        password_hash: str | None = None,
+        github_user_id: int | None = None,
+    ) -> User:
+        session = self._session_provider()
+        user = User(
+            username=username,
+            password_hash=password_hash,
+            github_user_id=github_user_id,
+        )
+        session.add(user)
+        await session.flush()
+        return user
+
+    async def find_by_id(self, user_id: UUID) -> User | None:
+        return await self._session_provider().get(User, user_id)
+
+    async def get_by_id(self, user_id: UUID) -> User:
+        user = await self.find_by_id(user_id)
+        if user is None:
+            raise NotFoundError
+        return user
+
+    async def find_by_username(self, username: str) -> User | None:
+        statement = select(User).where(
+            func.lower(User.username) == func.lower(username)
+        )
+        return await self._session_provider().scalar(statement)
+
+    async def get_by_username(self, username: str) -> User:
+        user = await self.find_by_username(username)
+        if user is None:
+            raise NotFoundError
+        return user
+
+    async def find_by_github_user_id(self, github_user_id: int) -> User | None:
+        statement = select(User).where(User.github_user_id == github_user_id)
+        return await self._session_provider().scalar(statement)
+
+    async def get_by_github_user_id(self, github_user_id: int) -> User:
+        user = await self.find_by_github_user_id(github_user_id)
+        if user is None:
+            raise NotFoundError
+        return user

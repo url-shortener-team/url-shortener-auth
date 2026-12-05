@@ -8,20 +8,12 @@ dependencies = [
     "fastapi>=0.165.2",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
+    "starlette>=1.10.0",
     "uvicorn>=0.55.0",
 ]
 
-[build-system]
-requires = ["setuptools>=84.2.1,<85"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools]
-package-dir = {"" = "src"}
-py-modules = ["main"]
-
-[tool.setuptools.packages.find]
-where = ["src"]
-namespaces = false
+[tool.uv]
+package = false
 
 [tool.ruff]
 target-version = "py314"
@@ -37,12 +29,19 @@ line-ending = "lf"
 [tool.mypy]
 python_version = "3.14"
 files = ["src"]
+mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
 strict = true
 warn_unreachable = true
 
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.0",
     "mypy>=2.4.1",
     "pre-commit>=4.7.0",
+    "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]

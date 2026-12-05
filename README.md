@@ -11,24 +11,26 @@
 uv sync --locked
 ```
 
-Команда устанавливает проект и зависимости из `uv.lock` в локальную `.venv`.
+Команда устанавливает зависимости из `uv.lock` в локальную `.venv`.
+Приложение запускается непосредственно из исходников в `src/`.
 Файл `uv.lock` хранится в репозитории и обновляется вместе с изменениями
 зависимостей в `pyproject.toml`.
-
-Проверить установку пакета:
-
-```bash
-uv run --locked python -c "import url_shortener_auth"
-```
 
 ## Структура
 
 ```text
 src/
-└── url_shortener_auth/
-    ├── __init__.py
-    ├── config.py
-    └── main.py
+├── api/                # Роутеры, endpoints и зависимости HTTP-слоя
+├── core/
+│   └── config.py       # Настройки приложения
+├── db/
+│   ├── models/         # ORM-модели
+│   ├── repositories/   # Операции с БД
+│   └── uow.py          # Unit of Work
+├── schemas/            # Pydantic-схемы
+├── services/           # Бизнес-логика
+├── utils/              # Вспомогательные функции
+└── main.py             # Фабрика и ASGI-приложение
 ```
 
 Требования и согласованные архитектурные решения сохранены в [agents.md](agents.md).
@@ -36,7 +38,7 @@ src/
 ## Запуск для разработки
 
 ```bash
-uv run --locked uvicorn url_shortener_auth.main:app --reload
+uv run --locked uvicorn main:app --app-dir src --reload
 ```
 
 Swagger UI доступен по адресу http://127.0.0.1:8000/docs,
@@ -64,8 +66,8 @@ OpenAPI — http://127.0.0.1:8000/openapi.json.
 Фабрика `create_app(settings: Settings | None = None)` создаёт отдельный экземпляр
 приложения. В неё можно передать готовые настройки; без аргумента настройки
 загружаются из окружения и `.env`. Созданный экземпляр сохраняет настройки
-в `app.state.settings`. Привычная точка запуска `url_shortener_auth.main:app`
-продолжает работать.
+в `app.state.settings`. Точка запуска — `main:app`; параметр `--app-dir src`
+добавляет исходники в путь импорта.
 
 ## Проверки кода
 
@@ -109,10 +111,46 @@ Hooks используют инструменты из `uv.lock`. Ruff може�
 uv sync --locked --no-dev
 ```
 
-## Сборка пакета
+## Ошибки API
 
-```bash
-uv build
+Исключения приложения находятся в `core/exceptions.py` и не зависят от FastAPI.
+Для каждого кастомного исключения в `api/handlers.py` определён отдельный
+обработчик. Они подключаются при создании приложения в `create_app`.
+Pydantic-схема ответа находится в `schemas/errors.py`.
+
+Формат ответа:
+
+```json
+{
+  "code": "not_found",
+  "message": "Запрашиваемый ресурс не найден."
+}
 ```
 
-Результат сборки — wheel и исходный архив в каталоге `dist/`.
+| Исключение | HTTP | Код ошибки |
+| --- | --- | --- |
+| `ApplicationError` | 500 | `internal_error` |
+| `NotFoundError` | 404 | `not_found` |
+| `ConflictError` | 409 | `conflict` |
+| `AuthenticationError` | 401 | `unauthorized` |
+| `PermissionDeniedError` | 403 | `forbidden` |
+
+HTTP-ошибки и ошибки валидации запроса возвращаются в том же формате.
+Заголовки HTTP-ошибок сохраняются, включая `WWW-Authenticate`, `Allow`
+и `Retry-After`. Текст исключения и входные значения запроса в ответ не копируются.
+Для необработанных исключений при `APP_DEBUG=false` возвращается безопасный
+ответ 500; при включённом debug действует диагностический режим FastAPI.
+
+Добавляя кастомное исключение, добавьте его обработчик и зарегистрируйте его
+в `register_exception_handlers`. Тест проверяет, что у каждого класса исключения
+есть свой зарегистрированный handler.
+
+## Тесты
+
+```bash
+uv run --locked pytest
+```
+
+HTTP-тесты проверяют обработчики, стандартные ошибки, схему OpenAPI
+и отсутствие внутренних данных в ответах. Тестовые endpoints создаются только
+внутри тестов.

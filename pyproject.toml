@@ -38,6 +38,7 @@ warn_unreachable = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["postgres: integration tests using an isolated PostgreSQL container"]
 
 [dependency-groups]
 dev = [

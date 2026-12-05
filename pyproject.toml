@@ -5,6 +5,7 @@ description = "Authentication service for the URL shortener"
 readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "asyncpg>=0.32.0",
     "fastapi>=0.165.2",
     "pydantic>=2.14.4",
@@ -30,7 +31,8 @@ line-ending = "lf"
 
 [tool.mypy]
 python_version = "3.14"
-files = ["src"]
+plugins = ["pydantic.mypy"]
+files = ["src", "migrations"]
 mypy_path = "$MYPY_CONFIG_FILE_DIR/src"
 strict = true
 warn_unreachable = true

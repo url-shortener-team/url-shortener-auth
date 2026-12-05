@@ -24,7 +24,7 @@ def create_engine(settings: DatabaseSettings) -> AsyncEngine:
         hide_parameters=True,
         connect_args={
             "timeout": 5,
-            "server_settings": {"timezone": "UTC"},
+            "server_settings": {"timezone": "UTC", "search_path": "public"},
         },
     )
 

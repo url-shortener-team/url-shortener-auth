@@ -8,11 +8,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from sqlalchemy.schema import CreateSchema
 
 from core.config import DatabaseSettings
-from db.models.base import Base
 from db.session import create_engine
 
 
@@ -114,14 +115,40 @@ def postgres_settings() -> Iterator[DatabaseSettings]:
 
 
 @pytest.fixture
-async def postgres_engine(
+def alembic_config() -> Config:
+    return Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+
+
+@pytest.fixture
+async def empty_postgres_engine(
     postgres_settings: DatabaseSettings,
 ) -> AsyncIterator[AsyncEngine]:
-    engine = create_engine(postgres_settings)
+    database_name = f"auth_test_{secrets.token_hex(8)}"
+    admin_engine = create_engine(postgres_settings)
+    engine = create_engine(postgres_settings.model_copy(update={"db": database_name}))
     try:
-        async with engine.begin() as connection:
-            await connection.execute(CreateSchema("auth", if_not_exists=True))
-            await connection.run_sync(Base.metadata.create_all)
-        yield engine
+        async with admin_engine.connect() as connection:
+            await connection.execution_options(isolation_level="AUTOCOMMIT")
+            await connection.execute(text(f'CREATE DATABASE "{database_name}"'))
+            try:
+                yield engine
+            finally:
+                await engine.dispose()
+                await connection.execute(
+                    text(f'DROP DATABASE "{database_name}" WITH (FORCE)')
+                )
     finally:
-        await engine.dispose()
+        await admin_engine.dispose()
+
+
+@pytest.fixture
+async def postgres_engine(
+    empty_postgres_engine: AsyncEngine, alembic_config: Config
+) -> AsyncEngine:
+    def upgrade(connection: Connection) -> None:
+        alembic_config.attributes["connection"] = connection
+        command.upgrade(alembic_config, "head")
+
+    async with empty_postgres_engine.begin() as connection:
+        await connection.run_sync(upgrade)
+    return empty_postgres_engine

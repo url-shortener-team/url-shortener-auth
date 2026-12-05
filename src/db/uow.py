@@ -3,12 +3,22 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from db.repositories.users import UserRepository
+
 
 class UnitOfWork:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
         self._session: AsyncSession | None = None
+        self._users: UserRepository | None = None
         self._entered = False
+
+    @property
+    def users(self) -> UserRepository:
+        self._get_session()
+        if self._users is None:
+            self._users = UserRepository(self._get_session)
+        return self._users
 
     async def __aenter__(self) -> Self:
         if self._entered:
@@ -25,6 +35,7 @@ class UnitOfWork:
     ) -> None:
         session = self._get_session()
         self._session = None
+        self._users = None
         try:
             await session.rollback()
         finally:

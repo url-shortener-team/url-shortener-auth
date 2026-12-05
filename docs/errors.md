@@ -37,6 +37,10 @@
 `ApplicationError` — базовый класс. У него также есть собственный обработчик.
 `AuthenticationError` возвращает заголовок `WWW-Authenticate: Bearer`.
 
+Методы `get...` [репозитория пользователей](repositories.md) вызывают
+`NotFoundError`, если запись отсутствует. Они используют существующий
+`not_found_error_handler`; методы `find_...` возвращают `None`.
+
 ## Стандартные ошибки
 
 | HTTP | Код | Ситуация |

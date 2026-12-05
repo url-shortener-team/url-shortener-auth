@@ -67,8 +67,8 @@
 
 ### Этапы задачи #1
 
-1. **Готово, ожидает проверки пользователя:** упаковка в `src/url_shortener_auth`, базовые зависимости FastAPI/Uvicorn, uv.lock, .gitignore, README и минимальный `main.py` с приложением FastAPI. Проверены установка из lock-файла, сборка wheel/sdist и ответы `/docs`, `/openapi.json`.
-2. Ruff, mypy, pre-commit и настройки редактора.
+1. **Проверено и закоммичено пользователем** (`dd0ea3c`): упаковка в `src/url_shortener_auth`, базовые зависимости FastAPI/Uvicorn, uv.lock, .gitignore, README и минимальный `main.py` с приложением FastAPI. Проверены установка из lock-файла, сборка wheel/sdist и ответы `/docs`, `/openapi.json`.
+2. **Готово, ожидает проверки пользователя:** Ruff, mypy, pre-commit и .editorconfig. Инструменты выделены в группу `dev`; локальные hooks используют версии из uv.lock. Пройдены lint, проверка форматирования, строгая проверка типов и полный запуск hooks. Hook установлен локально в .git/hooks/pre-commit; коммит не создан.
 3. Конфигурация приложения, фабрика FastAPI и .env.example.
 4. Слои приложения, сборка зависимостей и обработка ошибок.
 5. Документация архитектуры и проекты API-контрактов для согласования с Frontend и Link Service.

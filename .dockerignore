@@ -17,6 +17,7 @@
 build
 dist
 htmlcov
+reports
 .coverage
 .coverage.*
 tests

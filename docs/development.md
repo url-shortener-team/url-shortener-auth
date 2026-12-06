@@ -127,6 +127,24 @@ pytest. HTTP-тесты используют TestClient с HTTPX2. Тестов�
 с маркером `postgres` пропускаются без `RUN_POSTGRES_TESTS=1`.
 Ручная проверка соединения описана в [документации БД](database.md).
 
+Для набора без PostgreSQL и Compose с отчётами JUnit и покрытия:
+
+```bash
+uv run --locked pytest -m "not postgres and not compose" \
+  --junitxml=reports/unit/junit.xml \
+  --cov=src \
+  --cov-branch \
+  --cov-report=term-missing \
+  --cov-report=xml:reports/unit/coverage.xml \
+  --cov-report=html:reports/unit/html
+```
+
+`pytest-cov` установлен в dev-группе. Отчёты появятся в `reports/unit/`,
+HTML открывается через `reports/unit/html/index.html`. Эта директория
+игнорируется Git и Docker. В [CI](ci.md#unit--и-http-тесты) тот же набор
+выполняется отдельным job; отчёты хранятся в artifacts 7 дней,
+а краткое покрытие выводится в Summary. Обязательный порог покрытия не задан.
+
 ## Тесты PostgreSQL
 
 Нужны Docker CLI, доступный Docker Engine и локальный образ `postgres:16-alpine`.

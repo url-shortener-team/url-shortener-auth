@@ -94,3 +94,53 @@ jobs:
           name: unit-test-reports
           path: reports/unit/
           retention-days: 7
+
+  postgres-tests:
+    name: PostgreSQL and migrations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RUN_POSTGRES_TESTS: "1"
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.15"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Pull PostgreSQL image
+        run: docker pull postgres:16-alpine
+
+      - name: Run PostgreSQL and migration tests
+        run: |
+          uv run --locked pytest -m "postgres and not compose" \
+            --junitxml=reports/postgres/junit.xml \
+            --cov=src \
+            --cov-branch \
+            --cov-report=term-missing \
+            --cov-report=xml:reports/postgres/coverage.xml \
+            --cov-report=html:reports/postgres/html \
+            --cov-report=markdown-append:"$GITHUB_STEP_SUMMARY"
+
+      - name: Upload PostgreSQL test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: postgres-test-reports
+          path: reports/postgres/
+          retention-days: 7

@@ -160,6 +160,23 @@ docker pull postgres:16-alpine
 RUN_POSTGRES_TESTS=1 uv run --locked pytest -m postgres
 ```
 
+Для воспроизведения PostgreSQL job CI с отчётами:
+
+```bash
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m "postgres and not compose" \
+  --junitxml=reports/postgres/junit.xml \
+  --cov=src \
+  --cov-branch \
+  --cov-report=term-missing \
+  --cov-report=xml:reports/postgres/coverage.xml \
+  --cov-report=html:reports/postgres/html
+```
+
+JUnit, XML и HTML находятся в `reports/postgres/`. В GitHub они сохраняются
+в artifact `postgres-test-reports` на 7 дней, покрытие выводится в Summary.
+Это отдельное измерение покрытия PostgreSQL-тестами; с unit-покрытием
+оно не объединяется. Порядок job — в [инструкции CI](ci.md#postgresql-и-миграции).
+
 Для проверки всего набора, включая PostgreSQL:
 
 ```bash

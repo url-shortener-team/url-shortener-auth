@@ -1,7 +1,8 @@
 # GitHub Actions
 
 В [ci.yaml](../.github/workflows/ci.yaml) подготовлен workflow `CI`.
-Он содержит независимые jobs `Code quality` и `Unit and HTTP tests`.
+Он содержит независимые jobs `Code quality`, `Unit and HTTP tests`
+и `PostgreSQL and migrations`.
 Они могут выполняться параллельно; результаты нового job на GitHub проверяются
 после публикации изменений и открытия или обновления PR.
 
@@ -60,8 +61,8 @@ timeout, Python, uv и lock-файл, что и проверка качеств�
 
 `pytest-cov` добавлен только в dev-группу. Покрытие измеряется для `src/`
 с учётом строк и ветвлений; минимальный обязательный процент не установлен.
-Результат относится к выбранному набору тестов. Прогон PostgreSQL будет
-подключён следующим этапом.
+Результат относится к выбранному набору тестов. PostgreSQL проверяется
+отдельным job, описанным ниже.
 
 | Отчёт | Где доступен | Содержание |
 | --- | --- | --- |
@@ -81,6 +82,47 @@ timeout, Python, uv и lock-файл, что и проверка качеств�
 Для просмотра HTML скачайте и распакуйте `unit-test-reports`, затем откройте
 `html/index.html`. Краткое покрытие находится в **Summary** того же запуска.
 `reports/` исключён из Git и Docker-контекста.
+
+## PostgreSQL и миграции
+
+Job `postgres-tests` с именем `PostgreSQL and migrations` работает
+на `ubuntu-24.04` с timeout 10 минут, Python из `.python-version`
+и uv `0.12.15`. Установка зависимостей — `uv sync --locked`.
+Runner использует Docker Engine, входящий в
+[образ GitHub Ubuntu 24.04](https://github.com/actions/runner-images/blob/main/images/ubuntu/Ubuntu2404-Readme.md).
+
+Перед тестами выполняется `docker pull postgres:16-alpine`:
+существующая fixture запускает контейнер с `--pull=never`, поэтому образ
+должен быть загружен заранее. Переменная `RUN_POSTGRES_TESTS=1` задана
+только для этого job. Отбор `-m "postgres and not compose"` включает
+интеграционные тесты PostgreSQL и исключает Compose.
+
+[Фикстуры](../tests/conftest.py) сами создают отдельный контейнер
+со случайным портом на `127.0.0.1`, тестовым паролем и данными в tmpfs.
+Для каждого теста создаётся своя БД. После прогона fixture удаляет
+контейнер; рабочие `.env`, БД и GitHub-секреты не используются.
+Отдельного сервиса БД в workflow нет, Compose не запускается.
+
+В job входят существующие проверки:
+
+- Ограничения ORM, внешние ключи и уникальность username без учёта регистра.
+- Репозитории, явный commit, rollback, конкурентные изменения и атомарность UoW.
+- HTTP-сценарии с открытым UoW и доступность подключения через `/ready`.
+- Первоначальные миграции, повторный upgrade, downgrade и autogenerate.
+- Изоляция `auth`, включая `auth.alembic_version`, от таблиц, данных
+  и истории миграций других схем.
+- Локальный скрипт запуска с автоматическими миграциями и отказом
+  запуска при неверных реквизитах БД.
+
+JUnit и XML/HTML-покрытие сохраняются в `reports/postgres/` и загружаются
+как artifact `postgres-test-reports` на 7 дней. HTML открывается через
+`html/index.html` после распаковки artifact. Покрытие строк и ветвлений
+`src/` также выводится в лог и Summary. Оно относится к PostgreSQL-прогону
+и не объединяется с покрытием unit-тестов; обязательный порог не задан.
+
+Шаг загрузки работает и после падения тестов, если job не отменён;
+при отсутствии отчётов выводится предупреждение. Ошибки запуска Docker,
+тестов или миграций делают job неуспешным.
 
 ## Проверка локально
 
@@ -114,6 +156,23 @@ uv run --locked pytest -m "not postgres and not compose" \
 `pytest-cov` устанавливается обычной командой `uv sync --locked` вместе
 с dev-зависимостями; обычный `pytest` без `--cov` не собирает покрытие.
 
+Повторить PostgreSQL-прогон с отчётами при доступном Docker Engine:
+
+```bash
+docker pull postgres:16-alpine
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m "postgres and not compose" \
+  --junitxml=reports/postgres/junit.xml \
+  --cov=src \
+  --cov-branch \
+  --cov-report=term-missing \
+  --cov-report=xml:reports/postgres/coverage.xml \
+  --cov-report=html:reports/postgres/html
+```
+
+В CI также добавляется Markdown-отчёт в `$GITHUB_STEP_SUMMARY`.
+Локальный прогон перезаписывает `.coverage`; XML и HTML в `reports/unit/`
+и `reports/postgres/` хранятся раздельно.
+
 Синтаксис workflow проверен `actionlint` версии `1.7.12`.
 При [установленном actionlint](https://github.com/rhysd/actionlint#install)
 проверку можно повторить:
@@ -124,7 +183,7 @@ actionlint .github/workflows/ci.yaml
 
 ## Следующие этапы
 
-PostgreSQL, проверки секретов и уязвимостей, бот обновлений,
+Проверки секретов и уязвимостей, бот обновлений,
 правила PR и выпуск в GHCR будут подключены следующими
 частями задачи #4. Сейчас их нет в workflow.
 Docker Compose используется только для локальной разработки и в CI

@@ -3,6 +3,8 @@
 Реализованы [Dockerfile](../Dockerfile), [.dockerignore](../.dockerignore)
 и общий [скрипт запуска](../src/start.py). [Compose](../compose.yaml) запускает
 Auth Service и PostgreSQL. Доступны `/health`, `/ready` и healthchecks контейнеров.
+Compose предназначен только для локальной разработки. Его запуск и проверка
+не входят в план CI; сборка и публикация образа в GHCR относятся к процессу релиза.
 
 ## Запуск через Compose
 

@@ -36,6 +36,7 @@ uv sync --locked
 | [Оглавление](docs/README.md) | Навигация и текущее состояние проекта |
 | [Архитектура](docs/architecture.md) | Слои, структура каталогов, UoW и правила репозиториев |
 | [Разработка](docs/development.md) | Установка, запуск, проверки, тесты и pre-commit |
+| [GitHub Actions](docs/ci.md) | Workflow качества кода, окружение CI и локальное воспроизведение |
 | [Конфигурация](docs/configuration.md) | Переменные окружения, `.env` и фабрика приложения |
 | [PostgreSQL](docs/database.md) | Настройки подключения, async engine, фабрика сессий и ORM-модели |
 | [Миграции](docs/migrations.md) | Применение, откат, autogenerate и изоляция схемы `auth` |

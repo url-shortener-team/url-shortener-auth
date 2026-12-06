@@ -84,6 +84,11 @@ uv run --locked ruff format .
 
 ## Pre-commit
 
+Проверки Ruff, форматирования и mypy также описаны в workflow
+[GitHub Actions](ci.md). Он использует команды из раздела выше,
+устанавливает зависимости из `uv.lock` и выполняется на PR и push в `main`.
+Текущий состав и порядок первого запуска приведены в инструкции CI.
+
 После клонирования включите локальный hook:
 
 ```bash
@@ -163,6 +168,9 @@ HTTP-тесты вызывают сервис, принявший открыты
 Docker Compose приложения для этих тестов не требуется.
 
 ## Сквозной тест Compose
+
+Это необязательная локальная проверка. В CI Compose не запускается;
+интеграционные тесты PostgreSQL используют отдельные Docker-fixtures.
 
 ```bash
 RUN_COMPOSE_TESTS=1 uv run --locked pytest tests/test_compose.py -v -s

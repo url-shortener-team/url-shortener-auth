@@ -8,12 +8,14 @@
 ```json
 {
   "code": "not_found",
-  "message": "Запрашиваемый ресурс не найден."
+  "message": "The requested resource was not found."
 }
 ```
 
 `code` — стабильный код для программной обработки, `message` — понятное
-пользователю сообщение на русском языке. Текст исключения и данные запроса
+пользователю сообщение на английском языке. Это правило распространяется
+на все новые ошибки приложения, включая кастомные исключения, HTTP-ошибки
+и валидацию. Текст исключения и данные запроса
 в ответ не копируются.
 
 ## Кастомные исключения
@@ -56,25 +58,32 @@ UoW откатывает незавершённую транзакцию и за
 Бизнес-исключения вроде `ConflictError` вызываются явно соответствующим
 сценарием; автоматического преобразования ошибок БД в 409 или 503 нет.
 
+В техническом сценарии `/ready` [проверка подключения](health.md) возвращает
+булево состояние. При `False` маршрут явно вызывает HTTPException 503;
+используется существующий `http_exception_handler` и код `service_unavailable`.
+Эта локальная проверка не меняет обработку ошибок других запросов.
+
 ## Стандартные ошибки
 
-| HTTP | Код | Ситуация |
+| HTTP | Код | Сообщение |
 | --- | --- | --- |
-| 400 | `bad_request` | Некорректный запрос |
-| 401 | `unauthorized` | Требуется авторизация |
-| 403 | `forbidden` | Недостаточно прав |
-| 404 | `not_found` | Не найден ресурс или маршрут |
-| 405 | `method_not_allowed` | Метод не поддерживается для адреса |
-| 409 | `conflict` | Конфликт данных |
-| 422 | `validation_error` | Ошибка валидации запроса |
-| 429 | `too_many_requests` | Превышен заданный лимит запросов |
-| 500 | `internal_error` | Внутренняя ошибка |
-| 503 | `service_unavailable` | Сервис временно недоступен |
+| 400 | `bad_request` | Invalid request. |
+| 401 | `unauthorized` | Authentication is required. |
+| 403 | `forbidden` | You do not have permission to perform this operation. |
+| 404 | `not_found` | The requested resource was not found. |
+| 405 | `method_not_allowed` | This HTTP method is not supported for this endpoint. |
+| 409 | `conflict` | A resource with these details already exists. |
+| 422 | `validation_error` | Invalid request data. Check the submitted fields. |
+| 429 | `too_many_requests` | Too many requests. Please try again later. |
+| 500 | `internal_error` | Internal server error. Please try again later. |
+| 503 | `service_unavailable` | Service temporarily unavailable. Please try again later. |
 
 Эта таблица описывает преобразование ошибок. Наличие обработчика 429
 не означает, что в приложении реализован rate limiting.
 Для остальных HTTP-статусов используется `http_error`, а для неизвестных
 статусов от 500 — `internal_error`; исходный статус сохраняется.
+Сообщение `http_error` — `The request could not be completed.`;
+для неизвестных статусов от 500 используется сообщение `internal_error` из таблицы.
 
 `http_exception_handler` сохраняет заголовки исходного HTTPException,
 включая `WWW-Authenticate`, `Allow` и `Retry-After`. Поле `detail` в публичный
@@ -101,7 +110,7 @@ UoW откатывает незавершённую транзакцию и за
 
 1. Добавить класс в `core/exceptions.py`.
 2. Реализовать для него отдельный handler в `api/handlers.py` с подходящим
-   HTTP-статусом, стабильным кодом и понятным сообщением.
+   HTTP-статусом, стабильным кодом и понятным сообщением на английском языке.
 3. Явно зарегистрировать handler в `register_exception_handlers`.
 4. Добавить HTTP-тест ответа и проверить, что внутренние данные не раскрываются.
 5. Обновить таблицу в этом документе и затронутый API-контракт.

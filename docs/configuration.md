@@ -36,6 +36,21 @@ Alembic использует те же `DatabaseSettings`; отдельный UR
 Эти параметры соединения не являются дополнительными переменными окружения.
 Инструкции — в [документации миграций](migrations.md).
 
+## Параметры Compose
+
+| Переменная | По умолчанию | Назначение |
+| --- | --- | --- |
+| `AUTH_PORT` | `8000` | Порт API на хосте, привязанный к `127.0.0.1`; внутренний порт — 8000 |
+
+`AUTH_PORT` используется только [Compose](../compose.yaml), в настройки
+FastAPI не входит и не меняет порт локального Uvicorn.
+В Compose приложение всегда подключается к `postgres:5432`.
+`POSTGRES_HOST` и `POSTGRES_PORT` из `.env` предназначены для запуска
+без контейнеров; Compose задаёт эти два значения явно.
+Остальные `POSTGRES_*` передаются обоим контейнерам, `APP_*` — приложению.
+Отсутствующий или пустой `POSTGRES_PASSWORD` останавливает Compose
+до создания контейнеров. Запуск — в [документации Docker](docker.md).
+
 ## Пример локальной конфигурации
 
 Пример `.env`:
@@ -50,6 +65,8 @@ POSTGRES_PORT=5432
 POSTGRES_DB=url_shortener
 POSTGRES_USER=app
 POSTGRES_PASSWORD=replace-with-local-password
+
+AUTH_PORT=8000
 ```
 
 Для запуска задайте обязательные настройки PostgreSQL, включая пароль,
@@ -77,7 +94,7 @@ POSTGRES_PASSWORD=replace-with-local-password
 Например, отключить документацию для запуска:
 
 ```bash
-APP_DOCS_ENABLED=false uv run --locked uvicorn main:app --app-dir src
+APP_DOCS_ENABLED=false uv run --locked python src/start.py
 ```
 
 Значение из окружения переопределит `APP_DOCS_ENABLED` из `.env`.

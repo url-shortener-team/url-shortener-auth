@@ -12,6 +12,8 @@ UoW. Генерация токенов, сервисы авторизации и
 будут добавлены следующими частями.
 Обычная зависимость `UOWDep` выдаёт открытый UoW в конструктор сервиса
 и освобождает ресурсы после ручки. PostgreSQL — обязательный компонент.
+Общий скрипт локального и Docker-запуска автоматически применяет миграции
+перед стартом сервера.
 
 ## Установка
 
@@ -37,6 +39,8 @@ uv sync --locked
 | [Конфигурация](docs/configuration.md) | Переменные окружения, `.env` и фабрика приложения |
 | [PostgreSQL](docs/database.md) | Настройки подключения, async engine, фабрика сессий и ORM-модели |
 | [Миграции](docs/migrations.md) | Применение, откат, autogenerate и изоляция схемы `auth` |
+| [Docker и запуск](docs/docker.md) | Compose с PostgreSQL, образ и автоматические миграции |
+| [Проверки состояния](docs/health.md) | `/health` для API, `/ready` для API и PostgreSQL |
 | [Unit of Work](docs/unit-of-work.md) | Жизненный цикл сессии, commit, rollback и границы доступа к БД |
 | [Репозитории](docs/repositories.md) | Создание, get/find, список ключей владельца и отзыв через UoW |
 | [Ошибки](docs/errors.md) | Исключения, handlers, формат ответов и добавление новых ошибок |
@@ -49,21 +53,35 @@ uv sync --locked
 ## Запуск для разработки
 
 Задайте `POSTGRES_*` через окружение или локальный `.env` по
-[шаблону](.env.example); пароль обязателен. Перед работой с данными
-примените `uv run --locked alembic upgrade head`.
+[шаблону](.env.example); пароль обязателен. PostgreSQL должна быть запущена.
 
 ```bash
-uv run --locked uvicorn main:app --app-dir src --reload
+uv run --locked python src/start.py --reload
 ```
 
 Swagger UI доступен по адресу http://127.0.0.1:8000/docs,
 OpenAPI — http://127.0.0.1:8000/openapi.json.
-Пока создано только базовое приложение; endpoints авторизации будут добавлены
-следующими задачами.
+Миграции применяются автоматически до запуска HTTP; при ошибке сервер не стартует.
+Доступны `/health` для проверки API и `/ready` для проверки API и подключения
+к PostgreSQL. Endpoints авторизации будут добавлены следующими задачами.
 
 Шаблон необязательного локального `.env` находится в [.env.example](.env.example).
 Переменные окружения имеют приоритет над значениями из `.env`.
 Подробности — в [конфигурации](docs/configuration.md).
+
+## Запуск через Docker Compose
+
+Создайте `.env` по [.env.example](.env.example) и задайте пароль PostgreSQL.
+Требуются Docker Engine и Docker Compose; Python и uv на хосте не нужны.
+
+```bash
+docker compose up --build -d --wait
+```
+
+Запускаются Auth Service и PostgreSQL; миграции применяются автоматически.
+API доступен на http://127.0.0.1:8000, порт меняется через `AUTH_PORT`.
+Данные БД сохраняются в именованном volume, её порт на хост не публикуется.
+Команды проверки, логов и остановки — в [инструкции Compose](docs/docker.md#запуск-через-compose).
 
 ## Проверки кода
 

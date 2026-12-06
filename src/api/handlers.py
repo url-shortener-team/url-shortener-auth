@@ -15,33 +15,36 @@ from core.exceptions import (
 from schemas.errors import ErrorResponse
 
 _HTTP_ERRORS: dict[int, tuple[str, str]] = {
-    status.HTTP_400_BAD_REQUEST: ("bad_request", "Некорректный запрос."),
-    status.HTTP_401_UNAUTHORIZED: ("unauthorized", "Необходима авторизация."),
-    status.HTTP_403_FORBIDDEN: ("forbidden", "Недостаточно прав для этой операции."),
-    status.HTTP_404_NOT_FOUND: ("not_found", "Запрашиваемый ресурс не найден."),
+    status.HTTP_400_BAD_REQUEST: ("bad_request", "Invalid request."),
+    status.HTTP_401_UNAUTHORIZED: ("unauthorized", "Authentication is required."),
+    status.HTTP_403_FORBIDDEN: (
+        "forbidden",
+        "You do not have permission to perform this operation.",
+    ),
+    status.HTTP_404_NOT_FOUND: ("not_found", "The requested resource was not found."),
     status.HTTP_405_METHOD_NOT_ALLOWED: (
         "method_not_allowed",
-        "Этот HTTP-метод не поддерживается для данного адреса.",
+        "This HTTP method is not supported for this endpoint.",
     ),
     status.HTTP_409_CONFLICT: (
         "conflict",
-        "Объект с такими данными уже существует.",
+        "A resource with these details already exists.",
     ),
     status.HTTP_422_UNPROCESSABLE_CONTENT: (
         "validation_error",
-        "Некорректные данные запроса. Проверьте переданные поля.",
+        "Invalid request data. Check the submitted fields.",
     ),
     status.HTTP_429_TOO_MANY_REQUESTS: (
         "too_many_requests",
-        "Слишком много запросов. Попробуйте позже.",
+        "Too many requests. Please try again later.",
     ),
     status.HTTP_500_INTERNAL_SERVER_ERROR: (
         "internal_error",
-        "Внутренняя ошибка сервера. Попробуйте позже.",
+        "Internal server error. Please try again later.",
     ),
     status.HTTP_503_SERVICE_UNAVAILABLE: (
         "service_unavailable",
-        "Сервис временно недоступен. Попробуйте позже.",
+        "Service temporarily unavailable. Please try again later.",
     ),
 }
 
@@ -53,7 +56,7 @@ def _error_response(
     default_error = (
         _HTTP_ERRORS[status.HTTP_500_INTERNAL_SERVER_ERROR]
         if status_code >= status.HTTP_500_INTERNAL_SERVER_ERROR
-        else ("http_error", "Не удалось выполнить запрос.")
+        else ("http_error", "The request could not be completed.")
     )
     code, message = _HTTP_ERRORS.get(status_code, default_error)
     error = ErrorResponse(code=code, message=message)
@@ -128,11 +131,11 @@ def register_exception_handlers(application: FastAPI) -> None:
         {
             status.HTTP_422_UNPROCESSABLE_CONTENT: {
                 "model": ErrorResponse,
-                "description": "Ошибка валидации данных запроса.",
+                "description": "Request data validation error.",
             },
             status.HTTP_500_INTERNAL_SERVER_ERROR: {
                 "model": ErrorResponse,
-                "description": "Внутренняя ошибка сервера.",
+                "description": "Internal server error.",
             },
         }
     )

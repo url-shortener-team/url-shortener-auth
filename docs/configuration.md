@@ -77,7 +77,7 @@ POSTGRES_PASSWORD=replace-with-local-password
 Например, отключить документацию для запуска:
 
 ```bash
-APP_DOCS_ENABLED=false uv run --locked uvicorn main:app --app-dir src
+APP_DOCS_ENABLED=false uv run --locked python src/start.py
 ```
 
 Значение из окружения переопределит `APP_DOCS_ENABLED` из `.env`.

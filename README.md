@@ -40,6 +40,7 @@ uv sync --locked
 | [PostgreSQL](docs/database.md) | Настройки подключения, async engine, фабрика сессий и ORM-модели |
 | [Миграции](docs/migrations.md) | Применение, откат, autogenerate и изоляция схемы `auth` |
 | [Docker и запуск](docs/docker.md) | Образ, автоматические миграции и единый скрипт запуска |
+| [Проверки состояния](docs/health.md) | `/health` для API, `/ready` для API и PostgreSQL |
 | [Unit of Work](docs/unit-of-work.md) | Жизненный цикл сессии, commit, rollback и границы доступа к БД |
 | [Репозитории](docs/repositories.md) | Создание, get/find, список ключей владельца и отзыв через UoW |
 | [Ошибки](docs/errors.md) | Исключения, handlers, формат ответов и добавление новых ошибок |
@@ -61,8 +62,8 @@ uv run --locked python src/start.py --reload
 Swagger UI доступен по адресу http://127.0.0.1:8000/docs,
 OpenAPI — http://127.0.0.1:8000/openapi.json.
 Миграции применяются автоматически до запуска HTTP; при ошибке сервер не стартует.
-Пока создано только базовое приложение; endpoints авторизации будут добавлены
-следующими задачами.
+Доступны `/health` для проверки API и `/ready` для проверки API и подключения
+к PostgreSQL. Endpoints авторизации будут добавлены следующими задачами.
 
 Шаблон необязательного локального `.env` находится в [.env.example](.env.example).
 Переменные окружения имеют приоритет над значениями из `.env`.

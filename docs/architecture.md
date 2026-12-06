@@ -9,7 +9,8 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 ```text
 src/
 ├── api/
-│   └── handlers.py
+│   ├── handlers.py
+│   └── health.py
 ├── core/
 │   ├── config.py
 │   ├── dependencies.py
@@ -22,13 +23,16 @@ src/
 │   │   └── user.py
 │   ├── repositories/
 │   │   ├── api_keys.py
+│   │   ├── health.py
 │   │   ├── refresh_tokens.py
 │   │   └── users.py
 │   ├── session.py
 │   └── uow.py
 ├── schemas/
-│   └── errors.py
+│   ├── errors.py
+│   └── health.py
 ├── services/
+│   └── health.py
 ├── utils/
 ├── main.py
 └── start.py
@@ -78,6 +82,12 @@ UoW работают в этой сессии и самостоятельно н
 Репозитории подключены как `uow.users`, `uow.api_keys` и `uow.refresh_tokens`;
 их операции проверяют, что контекст открыт. Все используют общую сессию,
 которая остаётся внутренней частью слоя БД.
+
+Технические маршруты находятся в `api/health.py`: `/health` возвращает
+простой HTTP-ответ без БД, `/ready` вызывает `HealthService` с уже открытым
+UoW и `HealthRepository` через `uow.health`. Репозиторий выполняет `SELECT 1`;
+политика запросов остальных репозиториев не меняется. Подробности —
+в [проверках состояния](health.md).
 
 ## Именование методов получения данных
 

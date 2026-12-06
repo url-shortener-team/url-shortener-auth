@@ -4,6 +4,7 @@ from typing import Self
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from db.repositories.api_keys import ApiKeyRepository
+from db.repositories.health import HealthRepository
 from db.repositories.refresh_tokens import RefreshTokenRepository
 from db.repositories.users import UserRepository
 
@@ -15,6 +16,7 @@ class UnitOfWork:
         self._users: UserRepository | None = None
         self._api_keys: ApiKeyRepository | None = None
         self._refresh_tokens: RefreshTokenRepository | None = None
+        self._health: HealthRepository | None = None
         self._entered = False
 
     @property
@@ -38,6 +40,13 @@ class UnitOfWork:
             self._refresh_tokens = RefreshTokenRepository(self._get_session)
         return self._refresh_tokens
 
+    @property
+    def health(self) -> HealthRepository:
+        self._get_session()
+        if self._health is None:
+            self._health = HealthRepository(self._get_session)
+        return self._health
+
     async def __aenter__(self) -> Self:
         if self._entered:
             raise RuntimeError("Create a new UnitOfWork for each context.")
@@ -56,6 +65,7 @@ class UnitOfWork:
         self._users = None
         self._api_keys = None
         self._refresh_tokens = None
+        self._health = None
         try:
             await session.rollback()
         finally:

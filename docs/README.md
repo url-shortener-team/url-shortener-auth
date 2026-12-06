@@ -7,7 +7,7 @@
 | [Конфигурация](configuration.md) | При изменении настроек и переменных окружения |
 | [PostgreSQL](database.md) | Для настройки подключения, работы с фабриками и изучения ORM-моделей |
 | [Миграции](migrations.md) | Для применения, отката и создания миграций Alembic только в `auth` |
-| [Docker и запуск](docker.md) | Для сборки образа и запуска с автоматическими миграциями |
+| [Docker и запуск](docker.md) | Для Compose с PostgreSQL, сборки образа и автоматических миграций |
 | [Проверки состояния](health.md) | Для `/health`, `/ready` и Docker healthcheck |
 | [Unit of Work](unit-of-work.md) | Для управления транзакциями, явного commit и правил работы с открытым UoW |
 | [Репозитории](repositories.md) | Для работы с пользователями, API Keys и Refresh Tokens через UoW |
@@ -23,6 +23,7 @@
 - Первоначальная миграция Alembic, фильтры схемы и таблица версий в `auth`.
 - Общий `start.py` для локального и Docker-запуска: сначала миграции, затем сервер.
 - Docker-образ с рабочими зависимостями, Alembic и непривилегированным пользователем.
+- Compose с двумя сервисами, PostgreSQL 16 в отдельной сети и постоянным volume; API ожидает готовности БД.
 - `/health` для проверки API, `/ready` для API и PostgreSQL; Docker healthcheck вызывает `/health`.
 - Асинхронный UoW с явным commit, rollback и закрытием сессии.
 - Обычная зависимость `UOWDep` в `core/dependencies.py`, выдающая сервису открытый UoW.

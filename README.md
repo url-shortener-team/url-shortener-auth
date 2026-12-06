@@ -39,7 +39,7 @@ uv sync --locked
 | [Конфигурация](docs/configuration.md) | Переменные окружения, `.env` и фабрика приложения |
 | [PostgreSQL](docs/database.md) | Настройки подключения, async engine, фабрика сессий и ORM-модели |
 | [Миграции](docs/migrations.md) | Применение, откат, autogenerate и изоляция схемы `auth` |
-| [Docker и запуск](docs/docker.md) | Образ, автоматические миграции и единый скрипт запуска |
+| [Docker и запуск](docs/docker.md) | Compose с PostgreSQL, образ и автоматические миграции |
 | [Проверки состояния](docs/health.md) | `/health` для API, `/ready` для API и PostgreSQL |
 | [Unit of Work](docs/unit-of-work.md) | Жизненный цикл сессии, commit, rollback и границы доступа к БД |
 | [Репозитории](docs/repositories.md) | Создание, get/find, список ключей владельца и отзыв через UoW |
@@ -68,6 +68,20 @@ OpenAPI — http://127.0.0.1:8000/openapi.json.
 Шаблон необязательного локального `.env` находится в [.env.example](.env.example).
 Переменные окружения имеют приоритет над значениями из `.env`.
 Подробности — в [конфигурации](docs/configuration.md).
+
+## Запуск через Docker Compose
+
+Создайте `.env` по [.env.example](.env.example) и задайте пароль PostgreSQL.
+Требуются Docker Engine и Docker Compose; Python и uv на хосте не нужны.
+
+```bash
+docker compose up --build -d --wait
+```
+
+Запускаются Auth Service и PostgreSQL; миграции применяются автоматически.
+API доступен на http://127.0.0.1:8000, порт меняется через `AUTH_PORT`.
+Данные БД сохраняются в именованном volume, её порт на хост не публикуется.
+Команды проверки, логов и остановки — в [инструкции Compose](docs/docker.md#запуск-через-compose).
 
 ## Проверки кода
 

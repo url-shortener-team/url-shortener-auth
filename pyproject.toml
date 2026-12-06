@@ -40,7 +40,10 @@ warn_unreachable = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-markers = ["postgres: integration tests using an isolated PostgreSQL container"]
+markers = [
+    "postgres: integration tests using an isolated PostgreSQL container",
+    "compose: end-to-end tests using an isolated Docker Compose project",
+]
 
 [dependency-groups]
 dev = [

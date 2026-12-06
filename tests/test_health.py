@@ -45,7 +45,7 @@ def test_unreachable_postgres_makes_ready_unavailable_but_health_stays_ok(
             assert response.status_code == 503
             assert response.json() == {
                 "code": "service_unavailable",
-                "message": "Сервис временно недоступен. Попробуйте позже.",
+                "message": "Service temporarily unavailable. Please try again later.",
             }
             assert "private-test-password" not in response.text
             assert "Traceback" not in response.text

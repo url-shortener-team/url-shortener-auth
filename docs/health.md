@@ -14,7 +14,7 @@ Swagger UI. Они находятся в корне, вне бизнес-пре�
 ```json
 {
   "code": "service_unavailable",
-  "message": "Сервис временно недоступен. Попробуйте позже."
+  "message": "Service temporarily unavailable. Please try again later."
 }
 ```
 

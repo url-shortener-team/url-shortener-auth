@@ -121,7 +121,7 @@ def test_unavailable_database_uses_existing_internal_error_handler() -> None:
             assert response.status_code == 500
             assert response.json() == {
                 "code": "internal_error",
-                "message": "Внутренняя ошибка сервера. Попробуйте позже.",
+                "message": "Internal server error. Please try again later.",
             }
             assert "test-password" not in response.text
             assert "Traceback" not in response.text

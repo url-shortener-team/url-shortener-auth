@@ -48,16 +48,21 @@ def test_every_custom_exception_has_its_own_handler(application: FastAPI) -> Non
             ApplicationError,
             500,
             "internal_error",
-            "Внутренняя ошибка сервера. Попробуйте позже.",
+            "Internal server error. Please try again later.",
         ),
-        (NotFoundError, 404, "not_found", "Запрашиваемый ресурс не найден."),
-        (ConflictError, 409, "conflict", "Объект с такими данными уже существует."),
-        (AuthenticationError, 401, "unauthorized", "Необходима авторизация."),
+        (NotFoundError, 404, "not_found", "The requested resource was not found."),
+        (
+            ConflictError,
+            409,
+            "conflict",
+            "A resource with these details already exists.",
+        ),
+        (AuthenticationError, 401, "unauthorized", "Authentication is required."),
         (
             PermissionDeniedError,
             403,
             "forbidden",
-            "Недостаточно прав для этой операции.",
+            "You do not have permission to perform this operation.",
         ),
     ],
 )
@@ -83,19 +88,57 @@ def test_custom_error_responses(
 
 
 @pytest.mark.parametrize(
-    ("status_code", "code", "headers"),
+    ("status_code", "code", "message", "headers"),
     [
-        (401, "unauthorized", {"WWW-Authenticate": "Bearer"}),
-        (429, "too_many_requests", {"Retry-After": "30"}),
-        (418, "http_error", {}),
-        (500, "internal_error", {}),
-        (502, "internal_error", {}),
+        (400, "bad_request", "Invalid request.", {}),
+        (
+            401,
+            "unauthorized",
+            "Authentication is required.",
+            {"WWW-Authenticate": "Bearer"},
+        ),
+        (
+            403,
+            "forbidden",
+            "You do not have permission to perform this operation.",
+            {},
+        ),
+        (404, "not_found", "The requested resource was not found.", {}),
+        (
+            405,
+            "method_not_allowed",
+            "This HTTP method is not supported for this endpoint.",
+            {"Allow": "GET"},
+        ),
+        (409, "conflict", "A resource with these details already exists.", {}),
+        (418, "http_error", "The request could not be completed.", {}),
+        (
+            422,
+            "validation_error",
+            "Invalid request data. Check the submitted fields.",
+            {},
+        ),
+        (
+            429,
+            "too_many_requests",
+            "Too many requests. Please try again later.",
+            {"Retry-After": "30"},
+        ),
+        (500, "internal_error", "Internal server error. Please try again later.", {}),
+        (502, "internal_error", "Internal server error. Please try again later.", {}),
+        (
+            503,
+            "service_unavailable",
+            "Service temporarily unavailable. Please try again later.",
+            {},
+        ),
     ],
 )
 def test_http_errors_preserve_status_and_headers(
     application: FastAPI,
     status_code: int,
     code: str,
+    message: str,
     headers: dict[str, str],
 ) -> None:
     @application.get("/error")
@@ -110,8 +153,7 @@ def test_http_errors_preserve_status_and_headers(
         response = client.get("/error")
 
     assert response.status_code == status_code
-    assert response.json()["code"] == code
-    assert response.json()["message"]
+    assert response.json() == {"code": code, "message": message}
     assert "private-password" not in response.text
     for name, value in headers.items():
         assert response.headers[name] == value
@@ -124,7 +166,7 @@ def test_missing_route_uses_error_response(application: FastAPI) -> None:
     assert response.status_code == 404
     assert response.json() == {
         "code": "not_found",
-        "message": "Запрашиваемый ресурс не найден.",
+        "message": "The requested resource was not found.",
     }
 
 
@@ -153,7 +195,7 @@ def test_validation_error_does_not_expose_request_data(application: FastAPI) -> 
     assert response.status_code == 422
     assert response.json() == {
         "code": "validation_error",
-        "message": "Некорректные данные запроса. Проверьте переданные поля.",
+        "message": "Invalid request data. Check the submitted fields.",
     }
     assert "private" not in response.text
     assert "input" not in response.json()
@@ -176,7 +218,7 @@ def test_unexpected_error_does_not_expose_internal_details(
     assert response.status_code == 500
     assert response.json() == {
         "code": "internal_error",
-        "message": "Внутренняя ошибка сервера. Попробуйте позже.",
+        "message": "Internal server error. Please try again later.",
     }
     assert "private-password" not in response.text
     assert "Traceback" not in response.text

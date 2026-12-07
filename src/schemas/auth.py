@@ -1,7 +1,14 @@
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    SecretStr,
+    model_validator,
+)
 
 
 class CredentialsRequest(BaseModel):
@@ -23,3 +30,19 @@ class UserResponse(BaseModel):
     id: UUID
     username: str
     created_at: AwareDatetime
+
+
+class AccessTokenClaims(BaseModel):
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+    sub: UUID
+    iss: str
+    aud: str
+    iat: int = Field(ge=0, strict=True)
+    exp: int = Field(gt=0, strict=True)
+
+    @model_validator(mode="after")
+    def validate_lifetime(self) -> Self:
+        if self.exp <= self.iat:
+            raise ValueError("Token expiry must be later than its issue time")
+        return self

@@ -3,7 +3,10 @@ import json
 import shutil
 import subprocess
 import tomllib
+from contextlib import nullcontext
+from io import StringIO
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 
 import pytest
 
@@ -263,3 +266,127 @@ def test_check_image_cli_does_not_require_pr_event(release_repo: dict) -> None:
     )
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.strip() == "Image source verified"
+
+
+def mock_pr(sha: str, **changes: object) -> dict:
+    return {
+        "number": 13,
+        "title": "feat: merged change",
+        "body": None,
+        "merged_at": "2026-12-07T10:00:00Z",
+        "merge_commit_sha": sha,
+        "base": {"ref": "main", "repo": {"full_name": "team/auth"}},
+        **changes,
+    }
+
+
+def test_lookup_selects_exact_merged_pr(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    payload = [
+        mock_pr("b" * 40),
+        mock_pr(sha, merged_at=None),
+        mock_pr(sha, base={"ref": "develop", "repo": {"full_name": "team/auth"}}),
+        mock_pr(sha, base={"ref": "main", "repo": {"full_name": "other/auth"}}),
+        mock_pr(sha),
+    ]
+
+    def open_response(request: object, timeout: int) -> nullcontext:
+        assert (
+            request.full_url
+            == f"https://api.github.com/repos/team/auth/commits/{sha}/pulls?per_page=100"
+        )
+        assert request.get_header("Authorization") == "Bearer test-credential"
+        assert timeout == 30
+        return nullcontext(StringIO(json.dumps(payload)))
+
+    monkeypatch.setattr(versioning, "urlopen", open_response)
+    result = versioning.find_merged_pr("team/auth", sha, "test-credential")
+    assert result["number"] == 13
+    assert result["merged"] is True
+
+
+def test_lookup_skips_direct_push(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        versioning, "urlopen", lambda *_a, **_k: nullcontext(StringIO("[]"))
+    )
+    assert versioning.find_merged_pr("team/auth", "a" * 40, "test-credential") is None
+
+
+def test_lookup_rejects_ambiguous_prs(monkeypatch: pytest.MonkeyPatch) -> None:
+    sha = "a" * 40
+    payload = [mock_pr(sha), mock_pr(sha, number=14)]
+    monkeypatch.setattr(
+        versioning,
+        "urlopen",
+        lambda *_a, **_k: nullcontext(StringIO(json.dumps(payload))),
+    )
+    with pytest.raises(ValueError, match="Multiple merged PRs"):
+        versioning.find_merged_pr("team/auth", sha, "test-credential")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        HTTPError("https://api.github.com", 403, "test-credential", None, None),
+        URLError("test-credential"),
+    ],
+)
+def test_lookup_failure_is_not_a_no_bump(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(versioning, "urlopen", fail)
+    with pytest.raises(RuntimeError, match="GitHub PR lookup failed") as caught:
+        versioning.find_merged_pr("team/auth", "a" * 40, "test-credential")
+    assert "test-credential" not in str(caught.value)
+
+
+@pytest.mark.parametrize("merged", [True, False])
+def test_push_bump_cli(
+    release_repo: dict, monkeypatch: pytest.MonkeyPatch, merged: bool
+) -> None:
+    output = Path(".git/action-output")
+    sha = release_repo["merge_commit_sha"]
+    payload = [mock_pr(sha)] if merged else []
+    monkeypatch.setattr(
+        versioning,
+        "urlopen",
+        lambda *_a, **_k: nullcontext(StringIO(json.dumps(payload))),
+    )
+    monkeypatch.setattr("sys.argv", [str(SCRIPT), "bump"])
+    for name, value in {
+        "GITHUB_EVENT_NAME": "push",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": "team/auth",
+        "GITHUB_SHA": sha,
+        "GITHUB_TOKEN": "test-credential",
+        "GITHUB_OUTPUT": str(output),
+    }.items():
+        monkeypatch.setenv(name, value)
+    versioning.main()
+    if merged:
+        assert "bumped=true\nversion=0.2.0\ntag=v0.2.0\nsha=" in output.read_text()
+        assert versioning.git("rev-parse", "v0.2.0") != sha
+    else:
+        assert output.read_text() == "bumped=false\nversion=\ntag=\nsha=\n"
+        assert versioning.git("rev-parse", "HEAD") == sha
+
+
+@pytest.mark.parametrize(
+    ("event", "ref"),
+    [
+        ("pull_request", "refs/heads/main"),
+        ("workflow_dispatch", "refs/heads/main"),
+        ("push", "refs/heads/develop"),
+    ],
+)
+def test_bump_cli_rejects_other_events(
+    monkeypatch: pytest.MonkeyPatch, event: str, ref: str
+) -> None:
+    monkeypatch.setattr("sys.argv", [str(SCRIPT), "bump"])
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    monkeypatch.setenv("GITHUB_REF", ref)
+    with pytest.raises(ValueError, match="push to main"):
+        versioning.main()

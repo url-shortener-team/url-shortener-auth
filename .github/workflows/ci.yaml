@@ -3,9 +3,6 @@ name: CI
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
-  pull_request_target:
-    branches: [main]
-    types: [closed]
   push:
     branches:
       - main
@@ -23,9 +20,7 @@ concurrency:
 jobs:
   pr-title:
     name: PR title
-    if: >-
-      github.event_name == 'pull_request' ||
-      (github.event_name == 'pull_request_target' && github.event.pull_request.merged)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
 
@@ -33,7 +28,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -46,7 +41,6 @@ jobs:
 
   quality:
     name: Code quality
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -54,7 +48,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -83,7 +77,6 @@ jobs:
 
   unit-tests:
     name: Unit and HTTP tests
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -91,7 +84,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -130,7 +123,6 @@ jobs:
 
   postgres-tests:
     name: PostgreSQL and migrations
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -140,7 +132,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -182,7 +174,6 @@ jobs:
 
   secrets-scan:
     name: Secrets scan
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -193,7 +184,7 @@ jobs:
       - name: Check out repository history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -225,7 +216,6 @@ jobs:
 
   dependency-audit:
     name: Dependency audit
-    if: github.event_name != 'pull_request_target' || github.event.pull_request.merged
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -233,7 +223,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up Python
@@ -278,12 +268,13 @@ jobs:
 
   version:
     name: Bump version and tag
-    needs: [pr-title, quality, unit-tests, postgres-tests, secrets-scan, dependency-audit]
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.merged
+    needs: [quality, unit-tests, postgres-tests, secrets-scan, dependency-audit]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: read
     outputs:
       bumped: ${{ steps.version.outputs.bumped }}
       version: ${{ steps.version.outputs.version }}
@@ -294,7 +285,7 @@ jobs:
       - name: Check out merged commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha }}
+          ref: ${{ github.sha }}
           fetch-depth: 0
 
       - name: Set up Python
@@ -314,6 +305,8 @@ jobs:
 
       - name: Bump version and publish commit with tag
         id: version
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: python .github/scripts/versioning.py bump
 
   image:

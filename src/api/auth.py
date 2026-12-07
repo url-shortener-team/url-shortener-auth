@@ -1,8 +1,13 @@
 from fastapi import APIRouter, Depends, Response, status
 
 from api.cookies import set_refresh_cookie
-from core.dependencies import AuthServiceDep, AuthSettingsDep, require_csrf
-from schemas.auth import AuthResponse, CredentialsRequest
+from core.dependencies import (
+    AuthServiceDep,
+    AuthSettingsDep,
+    CurrentUserDep,
+    require_csrf,
+)
+from schemas.auth import AuthResponse, CredentialsRequest, UserResponse
 from schemas.errors import ErrorResponse
 
 router = APIRouter(
@@ -63,3 +68,17 @@ async def login(
         access_token=tokens.access_token.get_secret_value(),
         expires_in=tokens.expires_in,
     )
+
+
+@router.get(
+    "/me",
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "model": ErrorResponse,
+            "description": "A valid Access Token and an existing user are required.",
+        }
+    },
+)
+async def me(user: CurrentUserDep, response: Response) -> UserResponse:
+    response.headers["Cache-Control"] = "no-store"
+    return user

@@ -39,6 +39,10 @@
 
 `ApplicationError` — базовый класс. У него также есть собственный обработчик.
 `AuthenticationError` возвращает заголовок `WWW-Authenticate: Bearer`.
+JWT-зависимости и `/api/v1/auth/me` используют его для отсутствующего или
+неверного Bearer-токена и пользователя, которого уже нет в БД. Во всех этих
+случаях ответ 401 `unauthorized`, без раскрытия причины; 404 не возвращается.
+Подробности — в [JWT-авторизации](authentication.md).
 `CSRFError` возвращает `CSRF verification failed.` без входных значений.
 
 Отказ CORS preflight формирует middleware: HTTP 400, код `cors_rejected`,

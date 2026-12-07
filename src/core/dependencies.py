@@ -3,11 +3,13 @@ from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from core.config import AuthSettings, DatabaseSettings, JWTSettings
-from core.exceptions import CSRFError
+from core.exceptions import AuthenticationError, CSRFError
 from db.session import create_engine, create_session_factory
 from db.uow import UnitOfWork
+from schemas.auth import AccessTokenClaims, UserResponse
 from services.auth import AuthService
 from services.health import HealthService
 from utils.tokens import JWTManager
@@ -60,6 +62,39 @@ async def get_auth_service(
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+async def get_bearer_token(
+    request: Request,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(HTTPBearer(auto_error=False, bearerFormat="JWT")),
+    ],
+) -> str:
+    if credentials is None or len(request.headers.getlist("authorization")) != 1:
+        raise AuthenticationError
+    return credentials.credentials
+
+
+BearerTokenDep = Annotated[str, Depends(get_bearer_token)]
+
+
+async def get_access_token_claims(
+    token: BearerTokenDep, jwt_manager: JWTManagerDep
+) -> AccessTokenClaims:
+    return await jwt_manager.decode_access_token(token)
+
+
+AccessTokenClaimsDep = Annotated[AccessTokenClaims, Depends(get_access_token_claims)]
+
+
+async def get_current_user(
+    claims: AccessTokenClaimsDep, service: AuthServiceDep
+) -> UserResponse:
+    return await service.get_current_user(claims.sub)
+
+
+CurrentUserDep = Annotated[UserResponse, Depends(get_current_user)]
 
 
 async def get_health_service(uow: UOWDep) -> HealthService:

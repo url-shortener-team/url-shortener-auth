@@ -4,7 +4,7 @@ from uuid import UUID
 from core.config import AuthSettings
 from core.exceptions import AuthenticationError
 from db.uow import UnitOfWork
-from schemas.auth import CredentialsRequest, SessionTokens
+from schemas.auth import CredentialsRequest, SessionTokens, UserResponse
 from utils.passwords import hash_password, verify_password
 from utils.tokens import JWTManager, generate_refresh_token, hash_refresh_token
 
@@ -33,6 +33,12 @@ class AuthService:
         if not await verify_password(password, user.password_hash):
             raise AuthenticationError
         return await self._create_session(user.id)
+
+    async def get_current_user(self, user_id: UUID) -> UserResponse:
+        user = await self._uow.users.find_by_id(user_id)
+        if user is None:
+            raise AuthenticationError
+        return UserResponse.model_validate(user)
 
     async def _create_session(self, user_id: UUID) -> SessionTokens:
         refresh_token = generate_refresh_token()

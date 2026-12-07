@@ -1,15 +1,17 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, /health и /ready.**
+**Реализованы регистрация, вход по паролю, /me, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
 пароль существующего пользователя и выдаёт новую сессию. Схемы, JWT, CORS
-и CSRF подключены к обеим операциям. Остальные бизнес-endpoints таблицы остаются планом.
+и CSRF подключены к обеим операциям. `GET /api/v1/auth/me` проверяет JWT
+и возвращает публичные данные пользователя. Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
 с Frontend/Link Service ещё впереди; API Keys и GitHub OAuth ниже описывают
 планируемые контракты. Подробности — в [регистрации](registration.md)
-и [входе по паролю](login.md).
+и [входе по паролю](login.md), проверка JWT и `/me` — в
+[авторизации](authentication.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -88,7 +90,7 @@ JSON-ответ должен передавать токен клиенту.
 | `POST /api/v1/auth/login` | Публичный | `CredentialsRequest` | 200, `AuthResponse` и cookie с Refresh Token | Реализован |
 | `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` | План |
 | `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | План |
-| `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | План |
+| `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
 | `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | План |
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | План |
 | `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | План |
@@ -159,8 +161,9 @@ PEM-содержимое передаётся через `JWT_PRIVATE_KEY` и `J
 получает только публичный ключ через свою конфигурацию. Отдельный endpoint
 ключей не добавляется. `JWTSettings` проверяет непустое значение,
 а реализованный `JWTManager` проверяет PEM, RSA-пару и размер от 2048 бит.
-Выпуск JWT подключён к регистрации и входу; зависимость авторизации и `/me`
-будут подключены в части 6. Подробности — в
+Выпуск JWT подключён к регистрации и входу; проверка JWT и `/me`
+подключены через `CurrentUserDep` в части 6. Отсутствующий или неверный токен
+и удалённый пользователь дают 401. Подробности — в
 [документации криптографии](cryptography.md).
 
 Регистрация возвращает 409 при занятом username, вход — 401 при неверных

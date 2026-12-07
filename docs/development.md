@@ -327,3 +327,15 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_login_postgres.py -q
 JWT и Refresh Tokens, независимость сессий, одинаковые 401 для неверных
 учётных данных и rollback при сбоях. Пример запроса и контракт —
 во [входе по паролю](login.md).
+
+## Проверки JWT-авторизации и профиля
+
+```bash
+uv run --locked pytest tests/test_current_user.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_current_user_postgres.py -q
+```
+
+Проверяются заголовки Bearer, реальная проверка JWT до БД, публичный ответ
+`/me`, отсутствующий пользователь, безопасные ошибки и отсутствие записи
+в БД при чтении. Контракт и схема зависимостей — в
+[JWT-авторизации](authentication.md).

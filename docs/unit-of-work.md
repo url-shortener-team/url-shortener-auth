@@ -13,7 +13,6 @@ Engine, глобальную сессию и подключение к FastAPI U
 ```python
 from uuid import UUID
 
-from core.dependencies import UOWDep
 from db.uow import UnitOfWork
 
 
@@ -24,6 +23,13 @@ class UserLookupService:
     async def get_username(self, user_id: UUID) -> str:
         user = await self._uow.users.get_by_id(user_id)
         return user.username
+```
+
+Провайдер сервиса размещается в `core/dependencies.py`, а сам сервис —
+в `services/`. Для примера выше провайдер выглядит так:
+
+```python
+from services.user_lookup import UserLookupService
 
 
 async def get_user_lookup_service(uow: UOWDep) -> UserLookupService:

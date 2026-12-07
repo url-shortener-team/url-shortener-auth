@@ -1,18 +1,23 @@
+import logging
 from collections.abc import Mapping
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from core.exceptions import (
     ApplicationError,
     AuthenticationError,
     ConflictError,
+    CSRFError,
     NotFoundError,
     PermissionDeniedError,
 )
 from schemas.errors import ErrorResponse
+
+logger = logging.getLogger(__name__)
 
 _HTTP_ERRORS: dict[int, tuple[str, str]] = {
     status.HTTP_400_BAD_REQUEST: ("bad_request", "Invalid request."),
@@ -100,6 +105,13 @@ async def permission_denied_error_handler(
     return _error_response(status.HTTP_403_FORBIDDEN)
 
 
+async def csrf_error_handler(_request: Request, _exc: CSRFError) -> JSONResponse:
+    error = ErrorResponse(code="csrf_failed", message="CSRF verification failed.")
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN, content=error.model_dump()
+    )
+
+
 async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
     return _error_response(exc.status_code, headers=exc.headers)
 
@@ -111,6 +123,7 @@ async def request_validation_error_handler(
 
 
 async def unexpected_error_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    logger.error("Unhandled application error (%s).", type(_exc).__name__)
     return _error_response(status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -122,10 +135,13 @@ def register_exception_handlers(application: FastAPI) -> None:
     application.exception_handler(PermissionDeniedError)(
         permission_denied_error_handler
     )
+    application.exception_handler(CSRFError)(csrf_error_handler)
     application.exception_handler(HTTPException)(http_exception_handler)
     application.exception_handler(RequestValidationError)(
         request_validation_error_handler
     )
+    if not application.debug:
+        application.exception_handler(SQLAlchemyError)(unexpected_error_handler)
     application.exception_handler(Exception)(unexpected_error_handler)
     application.router.responses.update(
         {

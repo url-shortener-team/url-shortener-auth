@@ -63,3 +63,10 @@ async def test_retained_api_key_repository_cannot_list_after_exit() -> None:
         repository = uow.api_keys
     with pytest.raises(RuntimeError, match="only available inside"):
         await repository.get_active_by_user_id(uuid4())
+
+
+async def test_retained_refresh_repository_cannot_lock_after_exit() -> None:
+    async with UnitOfWork(async_sessionmaker()) as uow:
+        repository = uow.refresh_tokens
+    with pytest.raises(RuntimeError, match="only available inside"):
+        await repository.find_by_hash_for_update("test-hash")

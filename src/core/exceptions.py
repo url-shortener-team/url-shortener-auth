@@ -16,3 +16,7 @@ class AuthenticationError(ApplicationError):
 
 class PermissionDeniedError(ApplicationError):
     pass
+
+
+class CSRFError(ApplicationError):
+    pass

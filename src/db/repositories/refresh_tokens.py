@@ -43,6 +43,15 @@ class RefreshTokenRepository:
             raise NotFoundError
         return token
 
+    async def find_by_hash_for_update(self, token_hash: str) -> RefreshToken | None:
+        statement = (
+            select(RefreshToken)
+            .where(RefreshToken.token_hash == token_hash)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return await self._session_provider().scalar(statement)
+
     async def revoke(self, token_id: UUID, *, revoked_at: datetime) -> RefreshToken:
         statement = (
             update(RefreshToken)

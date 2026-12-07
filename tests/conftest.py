@@ -10,16 +10,81 @@ from tempfile import TemporaryDirectory
 import pytest
 from alembic import command
 from alembic.config import Config
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
+from fastapi import FastAPI
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from core.config import DatabaseSettings
+from core.config import AuthSettings, DatabaseSettings, JWTSettings, Settings
+from core.dependencies import get_auth_settings, get_jwt_manager, get_jwt_settings
 from db.session import create_engine
 
 
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"
+
+
+@pytest.fixture(scope="session")
+def registration_jwt_settings() -> JWTSettings:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    return JWTSettings(
+        _env_file=None,
+        private_key=key.private_bytes(
+            Encoding.PEM, PrivateFormat.PKCS8, NoEncryption()
+        ).decode(),
+        public_key=key.public_key()
+        .public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        .decode(),
+        algorithm="RS256",
+        issuer="url-shortener-auth",
+        audience="url-shortener-api",
+        access_token_ttl_seconds=900,
+    )
+
+
+@pytest.fixture
+def registration_auth_settings() -> AuthSettings:
+    return AuthSettings(
+        _env_file=None,
+        allowed_origins=["https://app.example.test"],
+        cookie_name="refresh_token",
+        cookie_path="/api/v1/auth",
+        cookie_secure=True,
+        cookie_samesite="lax",
+        refresh_token_ttl_seconds=604800,
+    )
+
+
+@pytest.fixture
+def registration_app(
+    monkeypatch: pytest.MonkeyPatch,
+    registration_auth_settings: AuthSettings,
+    registration_jwt_settings: JWTSettings,
+) -> Iterator[FastAPI]:
+    get_auth_settings.cache_clear()
+    get_jwt_settings.cache_clear()
+    get_jwt_manager.cache_clear()
+    monkeypatch.setattr(
+        "core.dependencies.AuthSettings", lambda: registration_auth_settings
+    )
+    monkeypatch.setattr(
+        "core.dependencies.JWTSettings", lambda: registration_jwt_settings
+    )
+    try:
+        from main import create_app
+
+        yield create_app(Settings(_env_file=None, app_debug=False))
+    finally:
+        get_auth_settings.cache_clear()
+        get_jwt_settings.cache_clear()
+        get_jwt_manager.cache_clear()
 
 
 @pytest.fixture(scope="session")

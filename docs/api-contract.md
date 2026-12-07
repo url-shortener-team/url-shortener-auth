@@ -1,10 +1,21 @@
 # API-контракт Auth Service
 
-**Статус: черновик для согласования с Frontend и Link Service.**
-Методы, адреса и доступ взяты из ТЗ. DTO, успешные HTTP-статусы, имена cookies
-и заголовков ниже предложены для реализации и ещё не согласованы с командами.
-Авторизация и endpoints из раздела «Endpoints» пока не реализованы.
-Технические `/health` и `/ready`, описанные отдельно ниже, реализованы.
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, /health и /ready.**
+
+`POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
+Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
+пароль существующего пользователя и выдаёт новую сессию. Схемы, JWT, CORS
+и CSRF подключены к обеим операциям. `GET /api/v1/auth/me` проверяет JWT
+и возвращает публичные данные пользователя. `POST /api/v1/auth/refresh`
+ротирует Refresh Token и выдаёт новую пару токенов.
+`POST /api/v1/auth/logout` отзывает текущий Refresh Token и удаляет cookie.
+Остальные бизнес-endpoints таблицы остаются планом.
+Интеграционное согласование DTO, issuer/audience и браузерных параметров
+с Frontend/Link Service ещё впереди; API Keys и GitHub OAuth ниже описывают
+планируемые контракты. Подробности — в [регистрации](registration.md)
+и [входе по паролю](login.md), проверка JWT и `/me` — в
+[авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
+выход — в [завершении сессии](logout.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -27,6 +38,11 @@
 - Идентификаторы — строки UUID, даты — ISO 8601 в UTC.
 - Username сравнивается без учёта регистра: `Alice` и `alice` — одно имя.
   Это правило согласовано пользователем и применяется к поиску и уникальности.
+- Для задачи #6 пользователь согласовал username длиной 3–64 символа
+  из латинских букв, цифр, `_`, `-` и пароль длиной 15–128 символов
+  без обязательного набора спецсимволов. Эти ограничения реализованы
+  в `CredentialsRequest`; регистр username, пробелы и регистр пароля
+  не изменяются. Пробелы в username отклоняются, в пароле сохраняются.
 - Пользователь определяется по токену или API Key; `user_id` из тела запроса
   не используется для назначения владельца.
 - Email и поля Google отсутствуют. Пароли, хеши и токены GitHub не возвращаются.
@@ -37,7 +53,7 @@
 | --- | --- |
 | `CredentialsRequest` | `username: string`, `password: string` |
 | `UserResponse` | `id: UUID`, `username: string`, `created_at: datetime` |
-| `AuthResponse` | `access_token: string`, `token_type: "bearer"`, `expires_in: 900` |
+| `AuthResponse` | `access_token: string`, `token_type: "bearer"`, `expires_in: положительное целое`, по умолчанию `900` |
 | `CreateApiKeyRequest` | `name: string` |
 | `ApiKeyResponse` | `id: UUID`, `name: string`, `created_at: datetime` |
 | `CreatedApiKeyResponse` | Поля `ApiKeyResponse` и однократно возвращаемое `key: string` |
@@ -59,21 +75,32 @@ Refresh Token передаётся через HttpOnly cookie, а Access Token �
 в памяти Frontend. Полный Refresh Token не включается в JSON-ответ.
 Хеши API Keys, Refresh Tokens и паролей никогда не входят в DTO.
 
+Первые три схемы реализованы в [schemas/auth.py](../src/schemas/auth.py).
+Внутренний SessionTokens содержит Access/Refresh как SecretStr и expires_in;
+сервис возвращает его только HTTP-слою, он не является публичным ответом.
+`CredentialsRequest` отклоняет дополнительные поля, например `email`.
+Пароль имеет тип `SecretStr`: он маскируется в `repr` и JSON-сериализации
+схемы; для проверки хеша сервису понадобится явно получить исходное значение.
+`AuthResponse` содержит непустой Access Token и скрывает его только в `repr`:
+JSON-ответ должен передавать токен клиенту.
+`UserResponse` извлекает из ORM только `id`, `username`, `created_at`;
+дата обязана содержать часовой пояс. Остальные DTO таблицы ещё не реализованы.
+
 ## Endpoints
 
-| Метод и адрес | Доступ | Запрос | Предлагаемый успешный ответ |
-| --- | --- | --- | --- |
-| `POST /api/v1/auth/register` | Публичный | `CredentialsRequest` | 201, `AuthResponse` и cookie с Refresh Token |
-| `POST /api/v1/auth/login` | Публичный | `CredentialsRequest` | 200, `AuthResponse` и cookie с Refresh Token |
-| `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` |
-| `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie |
-| `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` |
-| `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` |
-| `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца |
-| `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным |
-| `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` |
-| `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 |
-| `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend |
+| Метод и адрес | Доступ | Запрос | Успешный ответ | Статус |
+| --- | --- | --- | --- | --- |
+| `POST /api/v1/auth/register` | Публичный | `CredentialsRequest` | 201, `AuthResponse` и cookie с Refresh Token | Реализован |
+| `POST /api/v1/auth/login` | Публичный | `CredentialsRequest` | 200, `AuthResponse` и cookie с Refresh Token | Реализован |
+| `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` и новая Refresh cookie | Реализован |
+| `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | Реализован |
+| `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
+| `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | План |
+| `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | План |
+| `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | План |
+| `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | План |
+| `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | План |
+| `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
 
 API Keys не заменяют JWT для управления ключами и вызова `/auth/me`:
 для этих endpoints в ТЗ явно задан JWT. Scopes у API Keys отсутствуют.
@@ -82,14 +109,34 @@ API Keys не заменяют JWT для управления ключами и
 
 - Защищённые запросы используют `Authorization: Bearer <access_token>`.
 - При регистрации и входе сервер устанавливает HttpOnly cookie
-  с предлагаемым именем `refresh_token`.
+  с именем из AUTH_COOKIE_NAME, по умолчанию `refresh_token`.
 - Refresh и logout отправляются с cookie и согласованной CSRF-защитой.
-  Точный способ выдачи и проверки CSRF-токена ещё нужно определить.
+  Реализована зависимость auth-роутера: точная проверка разрешённого `Origin`,
+  обязательный `X-CSRF-Protection: 1`. Она применяется к изменяющим запросам,
+  в том числе register и login. Неизвестный, отсутствующий, `null`
+  или дублированный Origin и неверный/отсутствующий/дублированный CSRF-заголовок
+  дают 403 `csrf_failed` до бизнес-операции. CORS использует тот же список
+  разрешённых origins; preflight-отказ даёт 400 `cors_rejected`.
+- В `AuthSettings` подготовлены defaults: имя cookie `refresh_token`,
+  Path `/api/v1/auth`, `Secure=true`, `SameSite=lax`, host-only cookie
+  без общего Domain. В функциях установки и удаления cookie HttpOnly обязателен,
+  а ответы получают Cache-Control: no-store.
+  Origins по умолчанию пусты: домены Frontend пользователь пока не выбрал.
+  CORS и cookie подключены к регистрации, входу, refresh и logout.
+  Подробности — в [браузерной схеме](browser-auth.md).
 - При истечении Access Token Frontend вызывает refresh и сохраняет новый
   Access Token в памяти. Срок Refresh Token по ТЗ — 7 дней.
+- Пользователь согласовал ротацию: при успешном refresh старый Refresh Token
+  отзывается, новый устанавливается в HttpOnly cookie со сроком действия
+  **7 дней с момента обновления**. Ротация реализована одной транзакцией
+  под блокировкой строки: два запроса с одним токеном дают один 200 и один 401.
+  Неуспешный refresh не устанавливает и не удаляет cookie.
 - После logout Refresh Token недействителен, Frontend удаляет Access Token
   из памяти. Немедленный отзыв уже выданного JWT в текущий контракт не включён;
   срок Access Token — 15 минут.
+- Logout известного токена, включая истёкший или уже отозванный, возвращает
+  204 без тела и удаляет cookie. Отсутствующая/пустая cookie или неизвестный
+  токен дают 401 без удаления cookie. Остальные сессии не отзываются.
 - Для GitHub OAuth предлагается: callback устанавливает cookie, перенаправляет
   во Frontend, затем Frontend получает Access Token через refresh.
   Локальные токены не передаются в URL.
@@ -100,10 +147,11 @@ API Keys не заменяют JWT для управления ключами и
 
 ### JWT
 
-JWT проверяется локально по публичному ключу Auth Service. Допускается RS256;
+JWT проверяется локально по публичному ключу Auth Service. Используется RS256;
 приватный ключ остаётся только у Auth Service.
 
-Предлагаемые обязательные claims:
+Для реализации JWT выбраны следующие обязательные claims;
+согласование значений issuer/audience с Link Service ещё впереди:
 
 | Claim | Значение |
 | --- | --- |
@@ -114,8 +162,25 @@ JWT проверяется локально по публичному ключу
 | `exp` | Время истечения в Unix seconds, через 15 минут после выпуска |
 
 Auth Service и Link Service должны использовать одинаковые issuer/audience.
-Предлагаемый способ передачи публичного ключа — PEM-файл, доступный только
-для чтения по `JWT_PUBLIC_KEY_PATH`. Отдельный endpoint ключей не добавляется.
+Defaults `JWTSettings`: алгоритм строго RS256, issuer `url-shortener-auth`,
+audience `url-shortener-api`, срок Access Token 900 секунд.
+PEM-содержимое передаётся через `JWT_PRIVATE_KEY` и `JWT_PUBLIC_KEY`.
+Приватный ключ хранится в `SecretStr` и остаётся у Auth Service; Link Service
+получает только публичный ключ через свою конфигурацию. Отдельный endpoint
+ключей не добавляется. `JWTSettings` проверяет непустое значение,
+а реализованный `JWTManager` проверяет PEM, RSA-пару и размер от 2048 бит.
+Выпуск JWT подключён к регистрации и входу; проверка JWT и `/me`
+подключены через `CurrentUserDep` в части 6. Отсутствующий или неверный токен
+и удалённый пользователь дают 401. Подробности — в
+[документации криптографии](cryptography.md).
+
+Регистрация возвращает 409 при занятом username, вход — 401 при неверных
+учётных данных; обе операции возвращают 403 при отказе CSRF и 422 при
+неверном запросе. Неизвестный username и неверный пароль при login
+возвращают одинаковый 401; парольный вход в аккаунт без пароля тоже даёт
+этот ответ. Ошибки используют существующий `ErrorResponse`.
+Refresh отклоняет отсутствующий, неизвестный, истёкший, отозванный и заменённый
+Refresh Token с одинаковым 401. Новые бизнес-обработчики на этом этапе не добавлялись.
 
 ### API Key
 
@@ -174,14 +239,11 @@ Link Service не читает таблицы Auth Service. Недоступно
 
 ## Что согласовать до реализации соответствующих задач
 
-- Для username: допустимые символы и минимальную длину;
-  максимальная длина по ТЗ — 64. Для пароля — ограничения длины.
 - Предлагаемые DTO, успешные статусы, claims JWT и способ передачи
   публичного ключа — с Frontend и Link Service.
 - Имена, Path, Secure и SameSite cookies, разрешённые CORS origins
   и механизм CSRF-защиты — с Frontend.
-- Нужна ли ротация Refresh Token при обновлении и как обрабатывать повторные
-  или конкурентные refresh-запросы.
+- Координация конкурентных refresh-запросов во Frontend с учётом одноразовой ротации.
 - Адрес возврата из GitHub OAuth и способ передачи ошибок/отмены во Frontend.
 - Предлагаемые заголовки JWT/API Key и внутренней аутентификации — с Link Service.
 

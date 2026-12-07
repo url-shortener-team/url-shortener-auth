@@ -38,7 +38,11 @@ http://127.0.0.1:8000.
 Настройте и запустите обязательный PostgreSQL. При ошибке миграций HTTP-сервер
 не стартует. При добавлении новой ревизии полностью перезапустите `start.py`.
 `UOWDep` выдаёт сервисам уже открытый UoW;
-ключи JWT и GitHub-секреты добавятся с соответствующими сценариями.
+`AuthSettings` загружается фабрикой приложения для CORS и CSRF.
+Для регистрации нужны JWT_PRIVATE_KEY и JWT_PUBLIC_KEY; технические
+/health и /ready по-прежнему доступны без ключей.
+Криптографические утилиты подключены к регистрации;
+GitHub-секреты добавятся с соответствующим сценарием.
 Образ и общий порядок запуска описаны в [документации Docker](docker.md).
 Для проверки используйте `GET /health` (API) и `GET /ready`
 (API и подключение PostgreSQL); [ответы и параметры](health.md).
@@ -129,6 +133,23 @@ pytest. HTTP-тесты используют TestClient с HTTPX2. Тестов�
 исключения, HTTP-ответы, сохранение заголовков, отсутствие внутренних данных
 в ответах и схему ошибок в OpenAPI. Также проверяются настройки PostgreSQL,
 маскирование пароля, сборка URL и фабрика сессий.
+Отдельно проверяются схемы будущего auth API, ограничения username/password,
+маскирование секретов, JWT-ключи из окружения, cookie и точные разрешённые origins:
+
+```bash
+uv run --locked pytest tests/test_auth_schemas.py tests/test_auth_settings.py -q
+```
+
+Эти тесты не требуют PostgreSQL, настоящих ключей или локальной `.env`.
+Argon2id, выпуск и проверка JWT, PEM-конфигурация и Refresh Token проверяются
+отдельным набором:
+
+```bash
+uv run --locked pytest tests/test_passwords.py tests/test_tokens.py -q
+```
+
+Тесты генерируют RSA-ключи в памяти; проверяются также выполнение операций
+в рабочем потоке и отсутствие секретов в ошибках.
 Без БД проверяются также ограничения жизненного цикла UoW и обработка
 ошибок закрытия сессии, запрет доступа к репозиторию вне открытого UoW.
 Обычный запуск выполняется без PostgreSQL и Docker; интеграционные тесты
@@ -269,3 +290,99 @@ uv run --locked pytest tests/test_versioning.py -q
 
 Добавляя функциональность, обновляйте её документацию в `docs/`.
 При появлении нового документа добавьте ссылку в [оглавление](README.md).
+
+## Проверки браузерной схемы
+
+```bash
+uv run --locked pytest tests/test_browser_auth.py tests/test_exception_handlers.py -q
+```
+
+Проверяются отказ CSRF до endpoint, preflight, CORS на ошибках,
+установка/замена/удаление HttpOnly cookie и получение обязательных настроек через DI без app.state.
+Тестовые auth-endpoints определены только в тестах; в рабочем приложении
+они не появляются. PostgreSQL и JWT-ключи не нужны. Контракт —
+в [браузерной схеме](browser-auth.md).
+
+## Проверки регистрации
+
+```bash
+uv run --locked pytest tests/test_registration.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_registration_postgres.py -q
+```
+
+Проверяются HTTP-контракт, CSRF до сервиса, реальные Argon2id/JWT,
+сохранение пользователя и сессии, конкурентная регистрация Alice/alice
+и rollback при ошибках. Тесты используют собственные RSA-ключи и БД,
+рабочая .env не читается. Запросы для ручной проверки —
+в [регистрации](registration.md).
+
+## Проверки входа
+
+```bash
+uv run --locked pytest tests/test_login.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_login_postgres.py -q
+```
+
+Проверяются поиск без учёта регистра, точная проверка пароля, реальные
+JWT и Refresh Tokens, независимость сессий, одинаковые 401 для неверных
+учётных данных и rollback при сбоях. Пример запроса и контракт —
+во [входе по паролю](login.md).
+
+## Проверки JWT-авторизации и профиля
+
+```bash
+uv run --locked pytest tests/test_current_user.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_current_user_postgres.py -q
+```
+
+Проверяются заголовки Bearer, реальная проверка JWT до БД, публичный ответ
+`/me`, отсутствующий пользователь, безопасные ошибки и отсутствие записи
+в БД при чтении. Контракт и схема зависимостей — в
+[JWT-авторизации](authentication.md).
+
+## Проверки обновления сессии
+
+```bash
+uv run --locked pytest tests/test_refresh.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_refresh_postgres.py -q
+```
+
+Проверяются ротация и replay, новый срок от обновления, хеши и JWT,
+один успешный конкурентный запрос и rollback с повтором старого токена.
+Контракт, транзакция и пример curl — в [обновлении сессии](refresh.md).
+
+## Проверки завершения сессии
+
+```bash
+uv run --locked pytest tests/test_logout.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_logout_postgres.py -q
+```
+
+Проверяются пустой 204, удаление cookie, CSRF, повторный выход, rollback,
+независимость сессий, оба порядка конкуренции с refresh и сквозной
+парольный сценарий с реальными JWT и PostgreSQL.
+Контракт и ограничения — в [завершении сессии](logout.md).
+
+## Проверка готовности задачи #6
+
+Состав работ и критерии — в [issue #6](https://github.com/url-shortener-team/url-shortener-auth/issues/6).
+Реализованы все пять endpoints: register, login, me, refresh и logout.
+Проверены Argon2id, JWT RS256, уникальность имени, ошибочные данные,
+CSRF/CORS/cookie, одноразовая ротация, конкуренция и rollback.
+Конфигурация и передача публичного ключа потребителю описаны
+в [криптографии](cryptography.md#создание-ключей-для-окружения).
+
+Отдельная проверка ошибки PostgreSQL подтверждает, что хеш из `DETAIL`
+не попадает в traceback серверного логгера при `APP_DEBUG=false`:
+
+```bash
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_auth_logging_postgres.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m 'not compose' -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+```
+
+Окончательные домены Frontend, браузерные параметры развёртывания
+и обмен публичным ключом с командой Link Service относятся к внешнему
+интеграционному согласованию. Реальные секреты в репозиторий не добавляются.

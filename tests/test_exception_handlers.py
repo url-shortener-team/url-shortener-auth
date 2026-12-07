@@ -2,6 +2,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from core import exceptions
 from core.config import Settings
@@ -9,6 +10,7 @@ from core.exceptions import (
     ApplicationError,
     AuthenticationError,
     ConflictError,
+    CSRFError,
     NotFoundError,
     PermissionDeniedError,
 )
@@ -58,6 +60,7 @@ def test_every_custom_exception_has_its_own_handler(application: FastAPI) -> Non
             "A resource with these details already exists.",
         ),
         (AuthenticationError, 401, "unauthorized", "Authentication is required."),
+        (CSRFError, 403, "csrf_failed", "CSRF verification failed."),
         (
             PermissionDeniedError,
             403,
@@ -237,3 +240,45 @@ def test_custom_error_handler_is_used_with_debug_enabled() -> None:
     assert response.status_code == 500
     assert response.json()["code"] == "internal_error"
     assert "private-error-details" not in response.text
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        SQLAlchemyError("private-database-details"),
+        IntegrityError(
+            "INSERT INTO auth.refresh_tokens VALUES (:hash)",
+            {"hash": "private-token-hash"},
+            RuntimeError("DETAIL: private-token-hash"),
+        ),
+    ],
+)
+def test_database_errors_are_handled_without_escaping_to_server_logger(
+    application: FastAPI, caplog: pytest.LogCaptureFixture, error: SQLAlchemyError
+) -> None:
+    @application.get("/database-error")
+    async def endpoint() -> None:
+        raise error
+
+    with TestClient(application) as client:
+        response = client.get("/database-error")
+    assert response.status_code == 500
+    assert response.json()["code"] == "internal_error"
+    assert "private-" not in response.text
+    assert "private-" not in caplog.text
+    record = next(record for record in caplog.records if record.name == "api.handlers")
+    assert type(error).__name__ in record.getMessage()
+    assert record.exc_info is None
+
+
+def test_database_errors_keep_fastapi_diagnostics_in_debug_mode() -> None:
+    application = create_app(Settings(_env_file=None, app_debug=True))
+
+    @application.get("/database-error")
+    async def endpoint() -> None:
+        raise SQLAlchemyError("database-debug-diagnostics")
+
+    with TestClient(application, raise_server_exceptions=False) as client:
+        response = client.get("/database-error")
+    assert response.status_code == 500
+    assert "database-debug-diagnostics" in response.text

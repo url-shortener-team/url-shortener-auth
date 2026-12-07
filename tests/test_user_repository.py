@@ -22,6 +22,10 @@ async def test_users_are_only_available_inside_open_uow(after_exit: bool) -> Non
     ("method", "arguments"),
     [
         ("create", {"username": "Alice", "password_hash": "test-password-hash"}),
+        (
+            "create_with_unique_username",
+            {"username": "Alice", "password_hash": "test-password-hash"},
+        ),
         ("find_by_id", {"user_id": uuid4()}),
         ("get_by_id", {"user_id": uuid4()}),
         ("find_by_username", {"username": "Alice"}),

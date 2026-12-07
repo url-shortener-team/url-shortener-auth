@@ -12,6 +12,7 @@
 | Метод | Результат |
 | --- | --- |
 | `create(*, username, password_hash=None, github_user_id=None)` | `User` с UUID и датой создания, без commit |
+| `create_with_unique_username(*, username, password_hash=None, github_user_id=None)` | `User` или `ConflictError` при занятом имени, без commit |
 | `find_by_id(user_id: UUID)` | `User` или `None` |
 | `get_by_id(user_id: UUID)` | `User` или `NotFoundError` |
 | `find_by_username(username: str)` | `User` или `None`, без учёта регистра |
@@ -24,6 +25,12 @@ PostgreSQL, как и уникальный индекс модели. Исход
 сохраняется. Используется точное сравнение: `%` и `_` не являются масками.
 GitHub ID сравнивается точно; отсутствие GitHub ID не используется как
 критерий поиска аккаунта.
+
+Регистрация использует `create_with_unique_username`: атомарный
+PostgreSQL INSERT с ON CONFLICT по индексу lower(username) и RETURNING User.
+Занятое имя не изменяет существующую запись и вызывает `ConflictError`;
+это обеспечивает 409 также при конкурентной регистрации. Обработки
+SQLSTATE нет, ошибки других ограничений распространяются как есть.
 
 `get...` не возвращает `None`. Для отсутствующей записи применяется
 существующий `NotFoundError`, у которого уже есть отдельный HTTP-handler
@@ -61,11 +68,17 @@ GitHub ID сравнивается точно; отсутствие GitHub ID н
 | `create(*, user_id, token_hash, expires_at)` | `RefreshToken` с UUID и датой создания, без commit |
 | `find_by_id(token_id)` / `get_by_id(token_id)` | Запись или `None` / запись или `NotFoundError` |
 | `find_by_hash(token_hash)` / `get_by_hash(token_hash)` | Запись или `None` / запись или `NotFoundError` |
+| `find_by_hash_for_update(token_hash)` | Запись или `None`, строка блокируется до конца транзакции |
 | `revoke(token_id, *, revoked_at)` | Отозванная запись или `NotFoundError` |
 
 `expires_at` передаётся явно; репозиторий не вычисляет срок в семь дней.
 Поиск не скрывает истёкшие и отозванные записи. Проверка действительности
-токена будет выполняться в сервисе авторизации. Хеши обоих типов токенов
+токена выполняется в AuthService.refresh. `find_by_hash_for_update` использует
+`SELECT … FOR UPDATE` и обновляет уже загруженную ORM-запись через
+`populate_existing`, чтобы сервис проверял состояние после получения блокировки.
+Репозиторий не вызывает commit; блокировка освобождается при завершении
+транзакции через UoW. Подробнее — в [обновлении сессии](refresh.md).
+Хеши обоих типов токенов
 сравниваются точно, без изменения регистра; их вычисление не входит
 в репозитории.
 

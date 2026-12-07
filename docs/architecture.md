@@ -2,7 +2,8 @@
 
 Auth Service отвечает за пользователей, парольную аутентификацию, GitHub OAuth,
 JWT, Refresh Tokens и API Keys. Полная функциональность описана в
-[API-контракте](api-contract.md); сейчас реализован каркас приложения.
+[API-контракте](api-contract.md); реализованы каркас, PostgreSQL и парольный
+жизненный цикл сессии. API Keys и GitHub OAuth остаются следующими задачами.
 
 ## Структура исходников
 
@@ -10,7 +11,10 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 src/
 ├── api/
 │   ├── handlers.py
-│   └── health.py
+│   ├── health.py
+│   ├── auth.py
+│   ├── cookies.py
+│   └── cors.py
 ├── core/
 │   ├── config.py
 │   ├── dependencies.py
@@ -29,20 +33,40 @@ src/
 │   ├── session.py
 │   └── uow.py
 ├── schemas/
+│   ├── auth.py
 │   ├── errors.py
 │   └── health.py
 ├── services/
+│   ├── auth.py
 │   └── health.py
 ├── utils/
+│   ├── passwords.py
+│   └── tokens.py
 ├── main.py
 └── start.py
 ```
 
+В `main.py` класс `Application` расширяет FastAPI только для внешнего
+оборачивания стандартного middleware stack в CORS, включая обработку ошибок.
+Настройки, DB engine и UoW в состоянии приложения не хранятся.
+Обязательный AuthSettings создаёт кешируемый get_auth_settings; фабрика
+использует его для CORS, AuthSettingsDep выдаёт его через DI для HTTP. Auth-роутер содержит регистрацию и общую
+CSRF-зависимость для операций сессии. Роутер также содержит вход по паролю
+и `/me`, получающий готовый `CurrentUserDep`.
+Refresh использует `RefreshTokenDep` и AuthService: репозиторий блокирует
+строку токена, сервис проверяет срок/отзыв и сохраняет ротацию одной транзакцией.
+Logout использует те же зависимость и блокировку, фиксирует отзыв текущего
+токена через UoW; cookie удаляется в HTTP-слое только после commit.
+AuthService получает открытый UoW,
+JWTManager и AuthSettings через HTTP DI; сервиса не касается настройка cookie. Cookie/CORS/CSRF относятся
+к HTTP-слою, криптографические функции — к `utils/`. Подробности —
+в [браузерной схеме](browser-auth.md).
+
 | Каталог или файл | Ответственность |
 | --- | --- |
-| `api/` | Роутинг, endpoints, HTTP-зависимости и обработчики ошибок |
+| `api/` | Роутинг, endpoints, обработчики ошибок, cookie и CORS |
 | `core/config.py` | Настройки приложения |
-| `core/dependencies.py` | По прямому решению пользователя: зависимость `UOWDep` с уже открытым UoW |
+| `core/dependencies.py` | Все провайдеры и алиасы зависимостей: настройки, открытый UoW, сервисы, JWT и CSRF |
 | `core/exceptions.py` | Исключения, независимые от FastAPI |
 | `db/models/` | ORM-модели |
 | `db/repositories/` | Запросы и операции хранения |
@@ -55,6 +79,15 @@ src/
 | `start.py` | Однократное применение миграций перед запуском Uvicorn локально и в образе |
 
 ## Границы слоёв
+
+Все провайдеры FastAPI-зависимостей и алиасы `XxxDep` определяются в
+`core/dependencies.py`. Роутеры импортируют оттуда готовые зависимости;
+отдельный `api/dependencies.py` и провайдеры в файлах роутеров не используются.
+Там же находится `require_csrf`, хотя сама проверка относится к HTTP-слою.
+`BearerTokenDep`, `AccessTokenClaimsDep` и `CurrentUserDep` последовательно
+извлекают заголовок, проверяют JWT и получают пользователя через AuthService
+и открытый UoW. Неверный JWT отклоняется до запроса зависимостей БД.
+Контракт защищённых ручек — в [JWT-авторизации](authentication.md).
 
 Поток вызовов: **HTTP-ручка → сервис → открытый UoW → репозиторий → БД**.
 
@@ -140,7 +173,8 @@ PostgreSQL — обязательный компонент сервиса.
 Docker использует тот же скрипт; описание — в [документации запуска](docker.md).
 
 `create_app(settings)` в [main.py](../src/main.py) создаёт экземпляр FastAPI,
-сохраняет настройки в `app.state.settings` и регистрирует обработчики ошибок.
+обязательно загружает AuthSettings через get_auth_settings и регистрирует
+обработчики ошибок. Настройки получаются через DI, а не через app.state.
 Роутеры и сервисы подключаются по мере реализации соответствующих задач.
 
 БД подключается обычной `yield`-зависимостью в `core/dependencies.py`,

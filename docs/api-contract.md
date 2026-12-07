@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, /me, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -8,12 +8,14 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 и CSRF подключены к обеим операциям. `GET /api/v1/auth/me` проверяет JWT
 и возвращает публичные данные пользователя. `POST /api/v1/auth/refresh`
 ротирует Refresh Token и выдаёт новую пару токенов.
+`POST /api/v1/auth/logout` отзывает текущий Refresh Token и удаляет cookie.
 Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
 с Frontend/Link Service ещё впереди; API Keys и GitHub OAuth ниже описывают
 планируемые контракты. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
-[авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md).
+[авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
+выход — в [завершении сессии](logout.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -91,7 +93,7 @@ JSON-ответ должен передавать токен клиенту.
 | `POST /api/v1/auth/register` | Публичный | `CredentialsRequest` | 201, `AuthResponse` и cookie с Refresh Token | Реализован |
 | `POST /api/v1/auth/login` | Публичный | `CredentialsRequest` | 200, `AuthResponse` и cookie с Refresh Token | Реализован |
 | `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` и новая Refresh cookie | Реализован |
-| `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | План |
+| `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | Реализован |
 | `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
 | `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | План |
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | План |
@@ -120,8 +122,8 @@ API Keys не заменяют JWT для управления ключами и
   без общего Domain. В функциях установки и удаления cookie HttpOnly обязателен,
   а ответы получают Cache-Control: no-store.
   Origins по умолчанию пусты: домены Frontend пользователь пока не выбрал.
-  CORS и cookie подключены к регистрации, входу и refresh; logout
-  будет добавлен в следующей части. Подробности — в [браузерной схеме](browser-auth.md).
+  CORS и cookie подключены к регистрации, входу, refresh и logout.
+  Подробности — в [браузерной схеме](browser-auth.md).
 - При истечении Access Token Frontend вызывает refresh и сохраняет новый
   Access Token в памяти. Срок Refresh Token по ТЗ — 7 дней.
 - Пользователь согласовал ротацию: при успешном refresh старый Refresh Token
@@ -132,6 +134,9 @@ API Keys не заменяют JWT для управления ключами и
 - После logout Refresh Token недействителен, Frontend удаляет Access Token
   из памяти. Немедленный отзыв уже выданного JWT в текущий контракт не включён;
   срок Access Token — 15 минут.
+- Logout известного токена, включая истёкший или уже отозванный, возвращает
+  204 без тела и удаляет cookie. Отсутствующая/пустая cookie или неизвестный
+  токен дают 401 без удаления cookie. Остальные сессии не отзываются.
 - Для GitHub OAuth предлагается: callback устанавливает cookie, перенаправляет
   во Frontend, затем Frontend получает Access Token через refresh.
   Локальные токены не передаются в URL.

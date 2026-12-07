@@ -50,6 +50,15 @@ class AuthService:
         await self._uow.refresh_tokens.revoke(token.id, revoked_at=now)
         return await self._create_session(token.user_id)
 
+    async def logout(self, refresh_token: str) -> None:
+        token = await self._uow.refresh_tokens.find_by_hash_for_update(
+            hash_refresh_token(refresh_token)
+        )
+        if token is None:
+            raise AuthenticationError
+        await self._uow.refresh_tokens.revoke(token.id, revoked_at=datetime.now(UTC))
+        await self._uow.commit()
+
     async def _create_session(self, user_id: UUID) -> SessionTokens:
         refresh_token = generate_refresh_token()
         await self._uow.refresh_tokens.create(

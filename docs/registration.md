@@ -3,7 +3,7 @@
 Реализован `POST /api/v1/auth/register`. Он создаёт пользователя и сессию,
 выдаёт Access Token и устанавливает Refresh cookie. Также реализован
 [вход по паролю](login.md) и [получение текущего пользователя](authentication.md);
-[refresh](refresh.md) обновляет сессию. Logout ещё относится к следующей части задачи #6.
+[refresh](refresh.md) обновляет сессию, [logout](logout.md) завершает её.
 
 ## Запрос и ответ
 

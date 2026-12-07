@@ -4,7 +4,7 @@
 и устанавливает HttpOnly Refresh cookie. Access Token можно использовать
 для [получения текущего пользователя](authentication.md).
 Обновление сессии реализовано через [refresh](refresh.md);
-logout остаётся следующим этапом задачи #6.
+[logout](logout.md) отзывает текущий Refresh Token и удаляет cookie.
 
 ## Запрос и ответ
 

@@ -4,7 +4,7 @@
 CORS. Добавлены функции cookie и auth-роутер с CSRF-зависимостью. В части 4
 подключена [регистрация](registration.md), в части 5 — [вход по паролю](login.md).
 В части 6 подключён [`/me` с JWT](authentication.md), в части 7 —
-[refresh с ротацией](refresh.md). Logout появится в следующей части.
+[refresh с ротацией](refresh.md), в части 8 — [logout](logout.md).
 Рабочие `/health` и `/ready` продолжают работать без JWT.
 
 ## Конфигурация приложения
@@ -85,7 +85,7 @@ Preflight сам по себе не подтверждает существов�
 
 `GET`, `HEAD`, `OPTIONS` не требуют CSRF-заголовка. Проверка JWT у `/me`
 выполняется через `CurrentUserDep` независимо от CSRF. Для register/login проверка
-нужна так же, как для refresh/logout: эти операции устанавливают cookie.
+нужна так же, как для refresh/logout: эти операции меняют cookie сессии.
 Заголовок описан в OpenAPI; на изменяющих запросах он обязателен по контракту.
 
 Значение `1` не является секретом. Для cross-origin запроса такой заголовок
@@ -107,7 +107,8 @@ endpoints: они создаются только внутри HTTP-тестов
 - `set_refresh_cookie(response, token, settings)` — устанавливает cookie
   со сроком `Max-Age=AUTH_REFRESH_TOKEN_TTL_SECONDS`.
 - `delete_refresh_cookie(response, settings)` — удаляет cookie с теми же
-  именем и Path, выставляя нулевой Max-Age и истёкший Expires.
+  именем и Path, выставляя нулевой Max-Age и истёкший Expires;
+  используется logout после успешного commit.
 
 HttpOnly всегда включён, Domain не задаётся: cookie относится только к хосту
 Auth Service. Имя, Path, Secure и SameSite берутся из `AuthSettings`.

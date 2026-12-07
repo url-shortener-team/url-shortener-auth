@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, Response, status
 
-from api.cookies import set_refresh_cookie
+from api.cookies import delete_refresh_cookie, set_refresh_cookie
 from core.dependencies import (
     AuthServiceDep,
     AuthSettingsDep,
@@ -93,6 +93,29 @@ async def refresh(
         access_token=tokens.access_token.get_secret_value(),
         expires_in=tokens.expires_in,
     )
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    description="Revokes the current Refresh Token and deletes its HttpOnly cookie.",
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "model": ErrorResponse,
+            "description": "A known Refresh Token cookie is required.",
+        }
+    },
+)
+async def logout(
+    refresh_token: RefreshTokenDep,
+    service: AuthServiceDep,
+    settings: AuthSettingsDep,
+) -> Response:
+    await service.logout(refresh_token)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    delete_refresh_cookie(response, settings)
+    return response
 
 
 @router.get(

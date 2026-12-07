@@ -82,7 +82,20 @@ uv run --locked ruff format .
 пробелы, отступ 4 для Python и 2 для YAML. В конце файлов добавляется перевод
 строки, удаляются завершающие пробелы; для Markdown такие пробелы сохраняются.
 
+## Проверки секретов и зависимостей
+
+В CI настроены Gitleaks CLI `8.30.1` для Git-истории и pip-audit для всех
+групп зависимостей из `uv.lock`. pip-audit устанавливается вместе с dev-группой,
+Gitleaks устанавливается отдельно. Команды локального запуска и разбор
+результатов — в [проверках безопасности](security-checks.md).
+Сканеры не исправляют файлы автоматически; отчёты находятся в `reports/security/`.
+
 ## Pre-commit
+
+Проверки Ruff, форматирования и mypy также описаны в workflow
+[GitHub Actions](ci.md). Он использует команды из раздела выше,
+устанавливает зависимости из `uv.lock` и выполняется на PR и push в `main`.
+Текущий состав и порядок первого запуска приведены в инструкции CI.
 
 После клонирования включите локальный hook:
 
@@ -122,6 +135,24 @@ pytest. HTTP-тесты используют TestClient с HTTPX2. Тестов�
 с маркером `postgres` пропускаются без `RUN_POSTGRES_TESTS=1`.
 Ручная проверка соединения описана в [документации БД](database.md).
 
+Для набора без PostgreSQL и Compose с отчётами JUnit и покрытия:
+
+```bash
+uv run --locked pytest -m "not postgres and not compose" \
+  --junitxml=reports/unit/junit.xml \
+  --cov=src \
+  --cov-branch \
+  --cov-report=term-missing \
+  --cov-report=xml:reports/unit/coverage.xml \
+  --cov-report=html:reports/unit/html
+```
+
+`pytest-cov` установлен в dev-группе. Отчёты появятся в `reports/unit/`,
+HTML открывается через `reports/unit/html/index.html`. Эта директория
+игнорируется Git и Docker. В [CI](ci.md#unit--и-http-тесты) тот же набор
+выполняется отдельным job; отчёты хранятся в artifacts 7 дней,
+а краткое покрытие выводится в Summary. Обязательный порог покрытия не задан.
+
 ## Тесты PostgreSQL
 
 Нужны Docker CLI, доступный Docker Engine и локальный образ `postgres:16-alpine`.
@@ -136,6 +167,23 @@ docker pull postgres:16-alpine
 ```bash
 RUN_POSTGRES_TESTS=1 uv run --locked pytest -m postgres
 ```
+
+Для воспроизведения PostgreSQL job CI с отчётами:
+
+```bash
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m "postgres and not compose" \
+  --junitxml=reports/postgres/junit.xml \
+  --cov=src \
+  --cov-branch \
+  --cov-report=term-missing \
+  --cov-report=xml:reports/postgres/coverage.xml \
+  --cov-report=html:reports/postgres/html
+```
+
+JUnit, XML и HTML находятся в `reports/postgres/`. В GitHub они сохраняются
+в artifact `postgres-test-reports` на 7 дней, покрытие выводится в Summary.
+Это отдельное измерение покрытия PostgreSQL-тестами; с unit-покрытием
+оно не объединяется. Порядок job — в [инструкции CI](ci.md#postgresql-и-миграции).
 
 Для проверки всего набора, включая PostgreSQL:
 
@@ -164,6 +212,9 @@ Docker Compose приложения для этих тестов не требу
 
 ## Сквозной тест Compose
 
+Это необязательная локальная проверка. В CI Compose не запускается;
+интеграционные тесты PostgreSQL используют отдельные Docker-fixtures.
+
 ```bash
 RUN_COMPOSE_TESTS=1 uv run --locked pytest tests/test_compose.py -v -s
 ```
@@ -189,6 +240,23 @@ uv add --group dev package-name
 Первая команда добавляет рабочую зависимость, вторая — инструмент разработки.
 `package-name` нужно заменить именем нужного пакета. Изменения `pyproject.toml`
 и `uv.lock` включаются в один коммит.
+
+## Заголовки PR и версии
+
+Используйте заголовок `type(scope)!: description`. Тип определяет бамп
+после squash merge в `main`; `chore` также повышает PATCH.
+Версию перед merge вручную менять не требуется.
+Правила, примеры и повтор запуска описаны в [версионировании](versioning.md).
+
+Проверить связку PR → uv → коммит → тег локально:
+
+```bash
+uv run --locked pytest tests/test_versioning.py -q
+```
+
+Тесты проверяют бамп и соответствие SHA/Git-тега версии образа.
+Они используют временные локальные Git-репозитории и проект с локальной
+зависимостью. Сеть, рабочий remote, версия приложения и PostgreSQL не нужны.
 
 ## Если запуск не удался
 

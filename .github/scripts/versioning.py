@@ -1,0 +1,139 @@
+import argparse
+import json
+import os
+import re
+import subprocess
+import tomllib
+from pathlib import Path
+
+TITLE = re.compile(
+    r"(?P<type>feat|fix|perf|refactor|chore|docs|test|ci|build|style)"
+    r"(?:\([^()\r\n]+\))?(?P<breaking>!)?: [^\s][^\r\n]*"
+)
+BREAKING = re.compile(r"^BREAKING(?: CHANGE|-CHANGE):[ \t]*\S", re.MULTILINE)
+SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+
+
+def bump_level(title: str, body: str) -> str:
+    match = TITLE.fullmatch(title)
+    if match is None:
+        raise ValueError("PR title must follow type(scope)!: description")
+    if match["breaking"] or BREAKING.search(body):
+        return "major"
+    if match["type"] == "feat":
+        return "minor"
+    if match["type"] in {"fix", "perf", "refactor", "chore"}:
+        return "patch"
+    return "none"
+
+
+def git(*arguments: str) -> str:
+    return subprocess.run(
+        ["git", *arguments], check=True, text=True, stdout=subprocess.PIPE
+    ).stdout.strip()
+
+
+def read_versions() -> tuple[str, dict, dict]:
+    project = tomllib.loads(Path("pyproject.toml").read_text())
+    lock = tomllib.loads(Path("uv.lock").read_text())
+    name = project["project"]["name"]
+    version = project["project"]["version"]
+    packages = [package for package in lock["package"] if package["name"] == name]
+    if (
+        SEMVER.fullmatch(version) is None
+        or len(packages) != 1
+        or packages[0]["version"] != version
+    ):
+        raise ValueError(
+            "Project and lock versions must contain the same stable SemVer"
+        )
+    return version, project, lock
+
+
+def publish_version(pr: dict, level: str) -> dict[str, str]:
+    if not pr["merged"] or pr["base"]["ref"] != "main":
+        raise ValueError("Version publication requires a merged PR targeting main")
+    if level == "none":
+        return {"bumped": "false", "version": "", "tag": "", "sha": ""}
+    if git("status", "--porcelain"):
+        raise ValueError("Version publication requires a clean working tree")
+
+    git("fetch", "origin", "main", "--tags")
+    head = git("rev-parse", "FETCH_HEAD")
+    git("checkout", "--detach", head)
+    version, project, lock = read_versions()
+    marker = f"Version-Bump-PR: #{pr['number']}"
+    if (
+        git("rev-parse", "HEAD^") == pr["merge_commit_sha"]
+        and git("log", "-1", "--format=%B") == f"chore(version): {version}\n\n{marker}"
+        and git("rev-parse", f"refs/tags/v{version}") == head
+    ):
+        return {"bumped": "true", "version": version, "tag": f"v{version}", "sha": head}
+    if head != pr["merge_commit_sha"]:
+        raise ValueError(
+            "main has changed since this PR merged; version was not published"
+        )
+
+    subprocess.run(["uv", "version", "--bump", level, "--no-sync"], check=True)
+    new_version, new_project, new_lock = read_versions()
+    new_project["project"]["version"] = version
+    name = project["project"]["name"]
+    for package in new_lock["package"]:
+        if package["name"] == name:
+            package["version"] = version
+    if new_project != project or new_lock != lock:
+        raise ValueError(
+            "Version bump must not change dependencies or other project metadata"
+        )
+
+    tag = f"v{new_version}"
+    git("add", "--", "pyproject.toml", "uv.lock")
+    git("commit", "-m", f"chore(version): {new_version}", "-m", marker)
+    sha = git("rev-parse", "HEAD")
+    git("tag", tag, sha)
+    git("push", "--atomic", "origin", "HEAD:refs/heads/main", f"refs/tags/{tag}")
+    return {"bumped": "true", "version": new_version, "tag": tag, "sha": sha}
+
+
+def check_image_source(version: str, tag: str, sha: str) -> None:
+    if (
+        SEMVER.fullmatch(version) is None
+        or tag != f"v{version}"
+        or re.fullmatch(r"[0-9a-f]{40}", sha) is None
+    ):
+        raise ValueError(
+            "Image source requires a stable SemVer, matching tag and full SHA"
+        )
+    project_version, _, _ = read_versions()
+    if (
+        project_version != version
+        or git("rev-parse", "HEAD") != sha
+        or git("rev-parse", f"refs/tags/{tag}^{{commit}}") != sha
+    ):
+        raise ValueError(
+            "Image version, project, lock, tag and checked-out SHA must match"
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("command", choices=("check-pr", "bump", "check-image"))
+    arguments = parser.parse_args()
+    if arguments.command == "check-image":
+        check_image_source(os.environ["VERSION"], os.environ["TAG"], os.environ["SHA"])
+        print("Image source verified")
+        return
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    pr = event["pull_request"]
+    level = bump_level(pr["title"], pr.get("body") or "")
+    outputs = {"bump": level}
+    if arguments.command == "bump":
+        outputs = publish_version(pr, level)
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        for name, value in outputs.items():
+            output.write(f"{name}={value}\n")
+    print(f"Version bump: {level}")
+
+
+if __name__ == "__main__":
+    main()

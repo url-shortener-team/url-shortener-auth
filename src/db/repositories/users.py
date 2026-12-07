@@ -2,9 +2,10 @@ from collections.abc import Callable
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.exceptions import NotFoundError
+from core.exceptions import ConflictError, NotFoundError
 from db.models.user import User
 
 
@@ -27,6 +28,29 @@ class UserRepository:
         )
         session.add(user)
         await session.flush()
+        return user
+
+    async def create_with_unique_username(
+        self,
+        *,
+        username: str,
+        password_hash: str | None = None,
+        github_user_id: int | None = None,
+    ) -> User:
+        session = self._session_provider()
+        statement = (
+            insert(User)
+            .values(
+                username=username,
+                password_hash=password_hash,
+                github_user_id=github_user_id,
+            )
+            .on_conflict_do_nothing(index_elements=[func.lower(User.username)])
+            .returning(User)
+        )
+        user = await session.scalar(statement)
+        if user is None:
+            raise ConflictError
         return user
 
     async def find_by_id(self, user_id: UUID) -> User | None:

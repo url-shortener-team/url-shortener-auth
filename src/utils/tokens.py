@@ -43,6 +43,10 @@ class JWTManager:
         self._audience = settings.audience
         self._ttl_seconds = settings.access_token_ttl_seconds
 
+    @property
+    def access_token_ttl_seconds(self) -> int:
+        return self._ttl_seconds
+
     async def create_access_token(self, user_id: UUID) -> str:
         return await to_thread(self._create_access_token, user_id)
 

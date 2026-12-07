@@ -39,9 +39,9 @@ http://127.0.0.1:8000.
 не стартует. При добавлении новой ревизии полностью перезапустите `start.py`.
 `UOWDep` выдаёт сервисам уже открытый UoW;
 `AuthSettings` загружается фабрикой приложения для CORS и CSRF.
-`JWTSettings` пока не подключён к endpoints; PEM-ключи для текущего запуска
-не требуются.
-Криптографические утилиты уже реализованы, к HTTP-слою они пока не подключены;
+Для регистрации нужны JWT_PRIVATE_KEY и JWT_PUBLIC_KEY; технические
+/health и /ready по-прежнему доступны без ключей.
+Криптографические утилиты подключены к регистрации;
 GitHub-секреты добавятся с соответствующим сценарием.
 Образ и общий порядок запуска описаны в [документации Docker](docker.md).
 Для проверки используйте `GET /health` (API) и `GET /ready`
@@ -302,3 +302,16 @@ uv run --locked pytest tests/test_browser_auth.py tests/test_exception_handlers.
 Тестовые auth-endpoints определены только в тестах; в рабочем приложении
 они не появляются. PostgreSQL и JWT-ключи не нужны. Контракт —
 в [браузерной схеме](browser-auth.md).
+
+## Проверки регистрации
+
+```bash
+uv run --locked pytest tests/test_registration.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_registration_postgres.py -q
+```
+
+Проверяются HTTP-контракт, CSRF до сервиса, реальные Argon2id/JWT,
+сохранение пользователя и сессии, конкурентная регистрация Alice/alice
+и rollback при ошибках. Тесты используют собственные RSA-ключи и БД,
+рабочая .env не читается. Запросы для ручной проверки —
+в [регистрации](registration.md).

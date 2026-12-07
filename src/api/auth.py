@@ -1,6 +1,8 @@
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
-from api.dependencies import require_csrf
+from api.cookies import set_refresh_cookie
+from core.dependencies import AuthServiceDep, AuthSettingsDep, require_csrf
+from schemas.auth import AuthResponse, CredentialsRequest
 from schemas.errors import ErrorResponse
 
 router = APIRouter(
@@ -14,3 +16,27 @@ router = APIRouter(
         }
     },
 )
+
+
+@router.post(
+    "/register",
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_409_CONFLICT: {
+            "model": ErrorResponse,
+            "description": "Username is already taken.",
+        }
+    },
+)
+async def register(
+    credentials: CredentialsRequest,
+    response: Response,
+    service: AuthServiceDep,
+    settings: AuthSettingsDep,
+) -> AuthResponse:
+    tokens = await service.register(credentials)
+    set_refresh_cookie(response, tokens.refresh_token.get_secret_value(), settings)
+    return AuthResponse(
+        access_token=tokens.access_token.get_secret_value(),
+        expires_in=tokens.expires_in,
+    )

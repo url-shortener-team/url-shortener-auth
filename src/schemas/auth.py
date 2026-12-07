@@ -32,6 +32,12 @@ class UserResponse(BaseModel):
     created_at: AwareDatetime
 
 
+class SessionTokens(BaseModel):
+    access_token: SecretStr = Field(min_length=1)
+    refresh_token: SecretStr = Field(min_length=1)
+    expires_in: int = Field(gt=0)
+
+
 class AccessTokenClaims(BaseModel):
     model_config = ConfigDict(hide_input_in_errors=True)
 

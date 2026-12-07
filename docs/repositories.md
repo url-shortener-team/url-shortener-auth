@@ -12,6 +12,7 @@
 | Метод | Результат |
 | --- | --- |
 | `create(*, username, password_hash=None, github_user_id=None)` | `User` с UUID и датой создания, без commit |
+| `create_with_unique_username(*, username, password_hash=None, github_user_id=None)` | `User` или `ConflictError` при занятом имени, без commit |
 | `find_by_id(user_id: UUID)` | `User` или `None` |
 | `get_by_id(user_id: UUID)` | `User` или `NotFoundError` |
 | `find_by_username(username: str)` | `User` или `None`, без учёта регистра |
@@ -24,6 +25,12 @@ PostgreSQL, как и уникальный индекс модели. Исход
 сохраняется. Используется точное сравнение: `%` и `_` не являются масками.
 GitHub ID сравнивается точно; отсутствие GitHub ID не используется как
 критерий поиска аккаунта.
+
+Регистрация использует `create_with_unique_username`: атомарный
+PostgreSQL INSERT с ON CONFLICT по индексу lower(username) и RETURNING User.
+Занятое имя не изменяет существующую запись и вызывает `ConflictError`;
+это обеспечивает 409 также при конкурентной регистрации. Обработки
+SQLSTATE нет, ошибки других ограничений распространяются как есть.
 
 `get...` не возвращает `None`. Для отсутствующей записи применяется
 существующий `NotFoundError`, у которого уже есть отдельный HTTP-handler

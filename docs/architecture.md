@@ -13,8 +13,7 @@ src/
 │   ├── health.py
 │   ├── auth.py
 │   ├── cookies.py
-│   ├── cors.py
-│   └── dependencies.py
+│   └── cors.py
 ├── core/
 │   ├── config.py
 │   ├── dependencies.py
@@ -37,6 +36,7 @@ src/
 │   ├── errors.py
 │   └── health.py
 ├── services/
+│   ├── auth.py
 │   └── health.py
 ├── utils/
 │   ├── passwords.py
@@ -49,16 +49,17 @@ src/
 оборачивания стандартного middleware stack в CORS, включая обработку ошибок.
 Настройки, DB engine и UoW в состоянии приложения не хранятся.
 Обязательный AuthSettings создаёт кешируемый get_auth_settings; фабрика
-использует его для CORS, AuthSettingsDep выдаёт его через DI для HTTP. Auth-роутер пока пуст и содержит общую
-CSRF-зависимость для будущих операций сессии. Cookie/CORS/CSRF относятся
+использует его для CORS, AuthSettingsDep выдаёт его через DI для HTTP. Auth-роутер содержит регистрацию и общую
+CSRF-зависимость для операций сессии. AuthService получает открытый UoW,
+JWTManager и AuthSettings через HTTP DI; сервиса не касается настройка cookie. Cookie/CORS/CSRF относятся
 к HTTP-слою, криптографические функции — к `utils/`. Подробности —
 в [браузерной схеме](browser-auth.md).
 
 | Каталог или файл | Ответственность |
 | --- | --- |
-| `api/` | Роутинг, endpoints, HTTP-зависимости и обработчики ошибок |
+| `api/` | Роутинг, endpoints, обработчики ошибок, cookie и CORS |
 | `core/config.py` | Настройки приложения |
-| `core/dependencies.py` | По прямому решению пользователя: зависимость `UOWDep` с уже открытым UoW |
+| `core/dependencies.py` | Все провайдеры и алиасы зависимостей: настройки, открытый UoW, сервисы, JWT и CSRF |
 | `core/exceptions.py` | Исключения, независимые от FastAPI |
 | `db/models/` | ORM-модели |
 | `db/repositories/` | Запросы и операции хранения |
@@ -71,6 +72,11 @@ CSRF-зависимость для будущих операций сессии.
 | `start.py` | Однократное применение миграций перед запуском Uvicorn локально и в образе |
 
 ## Границы слоёв
+
+Все провайдеры FastAPI-зависимостей и алиасы `XxxDep` определяются в
+`core/dependencies.py`. Роутеры импортируют оттуда готовые зависимости;
+отдельный `api/dependencies.py` и провайдеры в файлах роутеров не используются.
+Там же находится `require_csrf`, хотя сама проверка относится к HTTP-слою.
 
 Поток вызовов: **HTTP-ручка → сервис → открытый UoW → репозиторий → БД**.
 

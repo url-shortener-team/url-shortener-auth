@@ -1,8 +1,8 @@
 # Cookie, CORS и CSRF
 
 Часть 3 задачи #6 подключает `AuthSettings` к фабрике приложения и настраивает
-CORS. Добавлены функции cookie и auth-роутер с CSRF-зависимостью. Сам роутер
-пока не содержит endpoints: register/login/me/refresh/logout появятся
+CORS. Добавлены функции cookie и auth-роутер с CSRF-зависимостью. В части 4
+подключена [регистрация](registration.md); login/me/refresh/logout появятся
 в следующих частях. Рабочие `/health` и `/ready` продолжают работать без JWT.
 
 ## Конфигурация приложения
@@ -67,7 +67,7 @@ Preflight сам по себе не подтверждает существов�
 
 ## CSRF
 
-`require_csrf` из `api/dependencies.py` подключён к роутеру `/api/v1/auth`.
+`require_csrf` из `core/dependencies.py` подключён к роутеру `/api/v1/auth`.
 Для изменяющих запросов нужны одновременно:
 
 - Ровно один `Origin`, точно совпадающий с разрешённым origin.
@@ -100,7 +100,7 @@ endpoints: они создаются только внутри HTTP-тестов
 
 ## Refresh cookie
 
-`api/cookies.py` содержит HTTP-функции для следующих этапов:
+`api/cookies.py` содержит HTTP-функции; установка cookie уже используется регистрацией:
 
 - `set_refresh_cookie(response, token, settings)` — устанавливает cookie
   со сроком `Max-Age=AUTH_REFRESH_TOKEN_TTL_SECONDS`.

@@ -1,17 +1,10 @@
-from typing import Annotated
+from fastapi import APIRouter, HTTPException, status
 
-from fastapi import APIRouter, Depends, HTTPException, status
-
-from core.dependencies import UOWDep
+from core.dependencies import HealthServiceDep
 from schemas.errors import ErrorResponse
 from schemas.health import HealthResponse
-from services.health import HealthService
 
 router = APIRouter(tags=["Health"])
-
-
-async def get_health_service(uow: UOWDep) -> HealthService:
-    return HealthService(uow)
 
 
 @router.get("/health")
@@ -28,9 +21,7 @@ async def health() -> HealthResponse:
         }
     },
 )
-async def ready(
-    service: Annotated[HealthService, Depends(get_health_service)],
-) -> HealthResponse:
+async def ready(service: HealthServiceDep) -> HealthResponse:
     if not await service.is_ready():
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
     return HealthResponse()

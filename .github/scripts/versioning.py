@@ -95,10 +95,34 @@ def publish_version(pr: dict, level: str) -> dict[str, str]:
     return {"bumped": "true", "version": new_version, "tag": tag, "sha": sha}
 
 
+def check_image_source(version: str, tag: str, sha: str) -> None:
+    if (
+        SEMVER.fullmatch(version) is None
+        or tag != f"v{version}"
+        or re.fullmatch(r"[0-9a-f]{40}", sha) is None
+    ):
+        raise ValueError(
+            "Image source requires a stable SemVer, matching tag and full SHA"
+        )
+    project_version, _, _ = read_versions()
+    if (
+        project_version != version
+        or git("rev-parse", "HEAD") != sha
+        or git("rev-parse", f"refs/tags/{tag}^{{commit}}") != sha
+    ):
+        raise ValueError(
+            "Image version, project, lock, tag and checked-out SHA must match"
+        )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=("check-pr", "bump"))
+    parser.add_argument("command", choices=("check-pr", "bump", "check-image"))
     arguments = parser.parse_args()
+    if arguments.command == "check-image":
+        check_image_source(os.environ["VERSION"], os.environ["TAG"], os.environ["SHA"])
+        print("Image source verified")
+        return
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     pr = event["pull_request"]
     level = bump_level(pr["title"], pr.get("body") or "")

@@ -203,3 +203,63 @@ def test_mismatched_lock_version_is_rejected(release_repo: dict) -> None:
     )
     with pytest.raises(ValueError, match="same stable SemVer"):
         versioning.read_versions()
+
+
+def test_image_source_uses_exact_tagged_commit(release_repo: dict) -> None:
+    result = versioning.publish_version(release_repo, "patch")
+    versioning.check_image_source(result["version"], result["tag"], result["sha"])
+    versioning.git("checkout", "-b", "next-main")
+    versioning.git("commit", "--allow-empty", "-m", "docs: newer main")
+    versioning.git("push", "origin", "HEAD:main")
+    versioning.git("checkout", "--detach", result["sha"])
+    versioning.check_image_source(result["version"], result["tag"], result["sha"])
+
+
+@pytest.mark.parametrize(
+    ("version", "tag", "sha"),
+    [
+        ("0.1.0", "v0.2.0", "a" * 40),
+        ("0.1.0", "v0.1.0", "abc1234"),
+        ("0.1.0", "v0.1.0", "--help"),
+        ("latest", "vlatest", "a" * 40),
+    ],
+)
+def test_image_source_rejects_invalid_outputs(version: str, tag: str, sha: str) -> None:
+    with pytest.raises(ValueError, match="Image source requires"):
+        versioning.check_image_source(version, tag, sha)
+
+
+@pytest.mark.parametrize("mismatch", ["version", "checkout", "tag", "lock"])
+def test_image_source_rejects_mismatches(release_repo: dict, mismatch: str) -> None:
+    result = versioning.publish_version(release_repo, "patch")
+    if mismatch == "version":
+        result["version"] = "9.0.0"
+        result["tag"] = "v9.0.0"
+    elif mismatch == "checkout":
+        versioning.git("commit", "--allow-empty", "-m", "docs: another commit")
+    elif mismatch == "tag":
+        versioning.git("tag", "--force", result["tag"], "HEAD^")
+    else:
+        path = Path("uv.lock")
+        path.write_text(
+            path.read_text().replace('version = "0.1.1"', 'version = "0.1.0"')
+        )
+    with pytest.raises(ValueError, match="must match|same stable SemVer"):
+        versioning.check_image_source(result["version"], result["tag"], result["sha"])
+
+
+def test_check_image_cli_does_not_require_pr_event(release_repo: dict) -> None:
+    result = versioning.publish_version(release_repo, "patch")
+    completed = subprocess.run(
+        [shutil.which("python") or "python3", str(SCRIPT), "check-image"],
+        env={
+            "PATH": str(Path(shutil.which("git")).parent),
+            "VERSION": result["version"],
+            "TAG": result["tag"],
+            "SHA": result["sha"],
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "Image source verified"

@@ -5,18 +5,20 @@
 `PostgreSQL and migrations`, `Secrets scan` и `Dependency audit`.
 Для PR добавлен job `PR title`; после merge в `main` job
 `Bump version and tag` ждёт успешного завершения всех проверок.
-Они могут выполняться параллельно; результаты новых jobs на GitHub проверяются
-после публикации изменений и открытия или обновления PR.
+После бампа `Publish Docker image` публикует образ в GHCR.
+Проверки выполняются параллельно; бамп и публикация — последовательно
+после них. Запуск новой автоматизации на GitHub проверяется после публикации
+workflow в main и слияния следующего PR.
 
 ## Когда запускается
 
 | Событие | Поведение |
 | --- | --- |
 | `pull_request` | Открытие, обновление, повторное открытие и редактирование PR |
-| `pull_request_target: closed` | Проверки слитого в `main` коммита, затем бамп версии и тег; закрытие без merge пропускается |
+| `pull_request_target: closed` | Проверки слитого в `main` коммита, затем бамп, тег и образ; закрытие без merge пропускается |
 | `push` в `main` | Проверка изменений основной ветки |
 | `workflow_dispatch` | Ручной запуск с выбором ветки |
-| `schedule` | Весь workflow по понедельникам в 06:17 UTC (09:17 МСК) |
+| `schedule` | Проверки по понедельникам в 06:17 UTC (09:17 МСК), без бампа и публикации |
 
 По [правилам GitHub](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)
 ручной запуск доступен после появления workflow в основной ветке.
@@ -46,7 +48,9 @@ Job `quality` с именем `Code quality` работает на `ubuntu-24.04
 
 Права проверок ограничены `contents: read`; только job бампа получает
 `contents: write` для коммита версии и тега в незащищённую `main`.
-Используется автоматически выданный `GITHUB_TOKEN`, дополнительных секретов нет. Сторонние Actions закреплены полными SHA;
+Job образа имеет `contents: read` и `packages: write`.
+Используется автоматически выданный `GITHUB_TOKEN`, дополнительных секретов нет.
+Сторонние Actions закреплены полными SHA;
 рядом указаны соответствующие версии для обновления и проверки:
 
 | Action | Версия |
@@ -55,6 +59,9 @@ Job `quality` с именем `Code quality` работает на `ubuntu-24.04
 | `actions/setup-python` | `v7.1.0` |
 | `astral-sh/setup-uv` | `v10.4.2` |
 | `actions/upload-artifact` | `v7.0.2` |
+| `docker/setup-buildx-action` | `v4.4.1` |
+| `docker/login-action` | `v4.8.0` |
+| `docker/build-push-action` | `v7.4.0` |
 
 ## Unit- и HTTP-тесты
 
@@ -218,13 +225,19 @@ CI создаёт служебный коммит и тег `vX.Y.Z` одним 
 Правила PR, squash, сообщения коммита, ошибки и ограничения —
 в [документации версионирования](versioning.md).
 
-## Следующий этап
+## Публикация GHCR
 
-Автоматическая сборка и публикация образа в GHCR пока не реализованы.
-Следующий job получит outputs `bumped`, `version`, `tag`, `sha` от job версии
-и соберёт точный коммит тега. Публикуются образы `X.Y.Z` и `sha-<commit>`
-с OCI-метаданными и digest. Связь будет прямой через jobs этого workflow:
-новый push-event от `GITHUB_TOKEN` для этого не требуется.
+Job `Publish Docker image` получает outputs `bumped`, `version`, `tag`, `sha`
+через `needs: version` и выполняется только при успешном бампе.
+После checkout точного SHA проверяет совпадение версий pyproject/lock,
+Git-тега и HEAD. Buildx собирает `linux/amd64` из этого checkout и публикует
+образы `X.Y.Z` и `sha-<полный SHA>` с OCI labels source/version/revision.
+Теги и registry digest выводятся в Summary; build record хранится 7 дней.
+Используется GitHub Actions cache слоёв со scope `auth-image`.
+Связь прямая через jobs этого workflow: новый push-event от `GITHUB_TOKEN`
+для этого не требуется. Подробности доступа, скачивания и повторного запуска —
+в [документации GHCR](ghcr.md).
+Первый реальный push образа проверяется после публикации workflow в main.
 GitHub Release пользователь создаёт вручную позже на уже готовом теге.
 
 Release PR, автоматический GitHub Release, генератор CHANGELOG и бот

@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
+from uuid import UUID
 
 from core.config import AuthSettings
+from core.exceptions import AuthenticationError
 from db.uow import UnitOfWork
 from schemas.auth import CredentialsRequest, SessionTokens
-from utils.passwords import hash_password
+from utils.passwords import hash_password, verify_password
 from utils.tokens import JWTManager, generate_refresh_token, hash_refresh_token
 
 
@@ -20,14 +22,27 @@ class AuthService:
         user = await self._uow.users.create_with_unique_username(
             username=credentials.username, password_hash=password_hash
         )
+        return await self._create_session(user.id)
+
+    async def login(self, credentials: CredentialsRequest) -> SessionTokens:
+        user = await self._uow.users.find_by_username(credentials.username)
+        password = credentials.password.get_secret_value()
+        if user is None or user.password_hash is None:
+            await hash_password(password)
+            raise AuthenticationError
+        if not await verify_password(password, user.password_hash):
+            raise AuthenticationError
+        return await self._create_session(user.id)
+
+    async def _create_session(self, user_id: UUID) -> SessionTokens:
         refresh_token = generate_refresh_token()
         await self._uow.refresh_tokens.create(
-            user_id=user.id,
+            user_id=user_id,
             token_hash=hash_refresh_token(refresh_token),
             expires_at=datetime.now(UTC)
             + timedelta(seconds=self._settings.refresh_token_ttl_seconds),
         )
-        access_token = await self._jwt_manager.create_access_token(user.id)
+        access_token = await self._jwt_manager.create_access_token(user_id)
         tokens = SessionTokens(
             access_token=access_token,
             refresh_token=refresh_token,

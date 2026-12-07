@@ -315,3 +315,15 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_registration_postgres.py 
 и rollback при ошибках. Тесты используют собственные RSA-ключи и БД,
 рабочая .env не читается. Запросы для ручной проверки —
 в [регистрации](registration.md).
+
+## Проверки входа
+
+```bash
+uv run --locked pytest tests/test_login.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_login_postgres.py -q
+```
+
+Проверяются поиск без учёта регистра, точная проверка пароля, реальные
+JWT и Refresh Tokens, независимость сессий, одинаковые 401 для неверных
+учётных данных и rollback при сбоях. Пример запроса и контракт —
+во [входе по паролю](login.md).

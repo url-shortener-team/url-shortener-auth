@@ -12,6 +12,7 @@
 | [Пароли и токены](cryptography.md) | Для Argon2id, JWT RS256, генерации Refresh Token и настройки PEM-ключей |
 | [Cookie, CORS и CSRF](browser-auth.md) | Для браузерных запросов, разрешённых origins и защиты операций сессии |
 | [Регистрация](registration.md) | Для POST /api/v1/auth/register, создания пользователя и выдачи первой сессии |
+| [Вход по паролю](login.md) | Для POST /api/v1/auth/login, проверки учётных данных и создания новой сессии |
 | [PostgreSQL](database.md) | Для настройки подключения, работы с фабриками и изучения ORM-моделей |
 | [Миграции](migrations.md) | Для применения, отката и создания миграций Alembic только в `auth` |
 | [Docker и запуск](docker.md) | Для Compose с PostgreSQL, сборки образа и автоматических миграций |

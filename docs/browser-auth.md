@@ -2,8 +2,9 @@
 
 Часть 3 задачи #6 подключает `AuthSettings` к фабрике приложения и настраивает
 CORS. Добавлены функции cookie и auth-роутер с CSRF-зависимостью. В части 4
-подключена [регистрация](registration.md); login/me/refresh/logout появятся
-в следующих частях. Рабочие `/health` и `/ready` продолжают работать без JWT.
+подключена [регистрация](registration.md), в части 5 — [вход по паролю](login.md).
+`/me`, refresh и logout появятся в следующих частях.
+Рабочие `/health` и `/ready` продолжают работать без JWT.
 
 ## Конфигурация приложения
 
@@ -93,14 +94,14 @@ Preflight сам по себе не подтверждает существов�
 [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html#employing-custom-request-headers-for-ajaxapi).
 Отдельных CSRF-токенов, таблиц и endpoint выдачи токена нет.
 
-Серверные клиенты и curl для будущих auth-операций должны явно передать
+Серверные клиенты и curl для auth-операций должны явно передать
 разрешённый Origin и `X-CSRF-Protection: 1`; исключения для отсутствующего
 Origin не предусмотрены. Тестовые POST-запросы ниже не являются публичными
 endpoints: они создаются только внутри HTTP-тестов.
 
 ## Refresh cookie
 
-`api/cookies.py` содержит HTTP-функции; установка cookie уже используется регистрацией:
+`api/cookies.py` содержит HTTP-функции; установка cookie используется регистрацией и входом:
 
 - `set_refresh_cookie(response, token, settings)` — устанавливает cookie
   со сроком `Max-Age=AUTH_REFRESH_TOKEN_TTL_SECONDS`.
@@ -113,7 +114,7 @@ Auth Service. Имя, Path, Secure и SameSite берутся из `AuthSettings
 По умолчанию cookie `refresh_token`, Path `/api/v1/auth`, Secure, SameSite=Lax,
 срок 604800 секунд. В local HTTP нужно явно отключить Secure; SameSite=None
 допустим только вместе с Secure. Сами функции не сохраняют и не отзывают
-токены в БД — это будут делать сервисы через UoW.
+токены в БД — этим занимается AuthService через UoW.
 
 Для разных origins Frontend отправляет `credentials: "include"`.
 Cookie с SameSite=Lax подходит для HTTPS-поддоменов одного сайта; разные

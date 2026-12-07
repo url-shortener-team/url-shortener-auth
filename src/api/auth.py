@@ -40,3 +40,26 @@ async def register(
         access_token=tokens.access_token.get_secret_value(),
         expires_in=tokens.expires_in,
     )
+
+
+@router.post(
+    "/login",
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "model": ErrorResponse,
+            "description": "Invalid username or password.",
+        }
+    },
+)
+async def login(
+    credentials: CredentialsRequest,
+    response: Response,
+    service: AuthServiceDep,
+    settings: AuthSettingsDep,
+) -> AuthResponse:
+    tokens = await service.login(credentials)
+    set_refresh_cookie(response, tokens.refresh_token.get_secret_value(), settings)
+    return AuthResponse(
+        access_token=tokens.access_token.get_secret_value(),
+        expires_in=tokens.expires_in,
+    )

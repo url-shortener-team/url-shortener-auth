@@ -50,7 +50,8 @@ src/
 Настройки, DB engine и UoW в состоянии приложения не хранятся.
 Обязательный AuthSettings создаёт кешируемый get_auth_settings; фабрика
 использует его для CORS, AuthSettingsDep выдаёт его через DI для HTTP. Auth-роутер содержит регистрацию и общую
-CSRF-зависимость для операций сессии. AuthService получает открытый UoW,
+CSRF-зависимость для операций сессии. Роутер также содержит вход по паролю.
+AuthService получает открытый UoW,
 JWTManager и AuthSettings через HTTP DI; сервиса не касается настройка cookie. Cookie/CORS/CSRF относятся
 к HTTP-слою, криптографические функции — к `utils/`. Подробности —
 в [браузерной схеме](browser-auth.md).

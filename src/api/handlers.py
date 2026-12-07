@@ -9,6 +9,7 @@ from core.exceptions import (
     ApplicationError,
     AuthenticationError,
     ConflictError,
+    CSRFError,
     NotFoundError,
     PermissionDeniedError,
 )
@@ -100,6 +101,13 @@ async def permission_denied_error_handler(
     return _error_response(status.HTTP_403_FORBIDDEN)
 
 
+async def csrf_error_handler(_request: Request, _exc: CSRFError) -> JSONResponse:
+    error = ErrorResponse(code="csrf_failed", message="CSRF verification failed.")
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN, content=error.model_dump()
+    )
+
+
 async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
     return _error_response(exc.status_code, headers=exc.headers)
 
@@ -122,6 +130,7 @@ def register_exception_handlers(application: FastAPI) -> None:
     application.exception_handler(PermissionDeniedError)(
         permission_denied_error_handler
     )
+    application.exception_handler(CSRFError)(csrf_error_handler)
     application.exception_handler(HTTPException)(http_exception_handler)
     application.exception_handler(RequestValidationError)(
         request_validation_error_handler

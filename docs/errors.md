@@ -31,6 +31,7 @@
 | `ConflictError` | `conflict_error_handler` | 409 | `conflict` |
 | `AuthenticationError` | `authentication_error_handler` | 401 | `unauthorized` |
 | `PermissionDeniedError` | `permission_denied_error_handler` | 403 | `forbidden` |
+| `CSRFError` | `csrf_error_handler` | 403 | `csrf_failed` |
 
 Бизнес-код выбрасывает исключение, а HTTP-слой выбирает статус и сообщение.
 Например, `raise NotFoundError()` приводит к ответу из примера выше.
@@ -38,6 +39,14 @@
 
 `ApplicationError` — базовый класс. У него также есть собственный обработчик.
 `AuthenticationError` возвращает заголовок `WWW-Authenticate: Bearer`.
+`CSRFError` возвращает `CSRF verification failed.` без входных значений.
+
+Отказ CORS preflight формирует middleware: HTTP 400, код `cors_rejected`,
+сообщение `CORS preflight request was rejected.` в том же `ErrorResponse`.
+Обработка — в `api/cors.py`; отдельного класса исключения для этого нет.
+CORS оборачивает весь стек, поэтому разрешённый Frontend видит заголовки
+доступа и на ошибках, включая 500. Подробности — в
+[браузерной схеме](browser-auth.md).
 
 Методы `get...` [репозиториев](repositories.md) для одиночной записи вызывают
 `NotFoundError`, если запись отсутствует. Они используют существующий

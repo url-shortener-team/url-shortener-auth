@@ -9,6 +9,7 @@ from core.exceptions import (
     ApplicationError,
     AuthenticationError,
     ConflictError,
+    CSRFError,
     NotFoundError,
     PermissionDeniedError,
 )
@@ -58,6 +59,7 @@ def test_every_custom_exception_has_its_own_handler(application: FastAPI) -> Non
             "A resource with these details already exists.",
         ),
         (AuthenticationError, 401, "unauthorized", "Authentication is required."),
+        (CSRFError, 403, "csrf_failed", "CSRF verification failed."),
         (
             PermissionDeniedError,
             403,

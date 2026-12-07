@@ -4,9 +4,17 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from core.config import DatabaseSettings
+from core.config import AuthSettings, DatabaseSettings
 from db.session import create_engine, create_session_factory
 from db.uow import UnitOfWork
+
+
+@lru_cache
+def get_auth_settings() -> AuthSettings:
+    return AuthSettings()
+
+
+AuthSettingsDep = Annotated[AuthSettings, Depends(get_auth_settings)]
 
 
 @lru_cache

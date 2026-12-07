@@ -10,7 +10,11 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 src/
 ├── api/
 │   ├── handlers.py
-│   └── health.py
+│   ├── health.py
+│   ├── auth.py
+│   ├── cookies.py
+│   ├── cors.py
+│   └── dependencies.py
 ├── core/
 │   ├── config.py
 │   ├── dependencies.py
@@ -29,14 +33,26 @@ src/
 │   ├── session.py
 │   └── uow.py
 ├── schemas/
+│   ├── auth.py
 │   ├── errors.py
 │   └── health.py
 ├── services/
 │   └── health.py
 ├── utils/
+│   ├── passwords.py
+│   └── tokens.py
 ├── main.py
 └── start.py
 ```
+
+В `main.py` класс `Application` расширяет FastAPI только для внешнего
+оборачивания стандартного middleware stack в CORS, включая обработку ошибок.
+Настройки, DB engine и UoW в состоянии приложения не хранятся.
+Обязательный AuthSettings создаёт кешируемый get_auth_settings; фабрика
+использует его для CORS, AuthSettingsDep выдаёт его через DI для HTTP. Auth-роутер пока пуст и содержит общую
+CSRF-зависимость для будущих операций сессии. Cookie/CORS/CSRF относятся
+к HTTP-слою, криптографические функции — к `utils/`. Подробности —
+в [браузерной схеме](browser-auth.md).
 
 | Каталог или файл | Ответственность |
 | --- | --- |
@@ -140,7 +156,8 @@ PostgreSQL — обязательный компонент сервиса.
 Docker использует тот же скрипт; описание — в [документации запуска](docker.md).
 
 `create_app(settings)` в [main.py](../src/main.py) создаёт экземпляр FastAPI,
-сохраняет настройки в `app.state.settings` и регистрирует обработчики ошибок.
+обязательно загружает AuthSettings через get_auth_settings и регистрирует
+обработчики ошибок. Настройки получаются через DI, а не через app.state.
 Роутеры и сервисы подключаются по мере реализации соответствующих задач.
 
 БД подключается обычной `yield`-зависимостью в `core/dependencies.py`,

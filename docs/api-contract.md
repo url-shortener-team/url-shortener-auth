@@ -5,7 +5,9 @@
 `CredentialsRequest`, `AuthResponse`, `UserResponse` и настройки JWT/cookie/CORS.
 В части 2 добавлены криптографические функции Argon2id/JWT/Refresh Token
 и внутренняя схема AccessTokenClaims; к HTTP-слою они ещё не подключены.
-Работа регистрации, входа и сессии пока описывает следующие этапы.
+В части 3 подключены CORS, общий auth-роутер с CSRF-зависимостью
+и функции cookie; сам auth-роутер пока пуст. Работа регистрации, входа
+и сессии описывает следующие этапы.
 Интеграционное согласование DTO, статусов, issuer/audience и браузерных
 параметров с Frontend и Link Service ещё не проведено. Контракты API Keys
 и GitHub OAuth ниже остаются предложениями.
@@ -101,18 +103,21 @@ API Keys не заменяют JWT для управления ключами и
 
 - Защищённые запросы используют `Authorization: Bearer <access_token>`.
 - При регистрации и входе сервер устанавливает HttpOnly cookie
-  с предлагаемым именем `refresh_token`.
+  с именем из AUTH_COOKIE_NAME, по умолчанию `refresh_token`.
 - Refresh и logout отправляются с cookie и согласованной CSRF-защитой.
-  Предложенная защита — точная проверка разрешённого `Origin`, обязательный
-  `X-CSRF-Protection: 1` и CORS со списком конкретных origins. Эти проверки
-  планируются также для register/login, которые устанавливают cookie.
-  Неизвестный, отсутствующий или `null` Origin и отсутствие заголовка
-  должны давать 403 до бизнес-операции. Реализация — часть 3 задачи #6.
+  Реализована зависимость auth-роутера: точная проверка разрешённого `Origin`,
+  обязательный `X-CSRF-Protection: 1`. Она применяется к изменяющим запросам,
+  в том числе будущим register/login. Неизвестный, отсутствующий, `null`
+  или дублированный Origin и неверный/отсутствующий/дублированный CSRF-заголовок
+  дают 403 `csrf_failed` до бизнес-операции. CORS использует тот же список
+  разрешённых origins; preflight-отказ даёт 400 `cors_rejected`.
 - В `AuthSettings` подготовлены defaults: имя cookie `refresh_token`,
   Path `/api/v1/auth`, `Secure=true`, `SameSite=lax`, host-only cookie
-  без общего Domain. HttpOnly будет обязательным свойством.
+  без общего Domain. В функциях установки и удаления cookie HttpOnly обязателен,
+  а ответы получают Cache-Control: no-store.
   Origins по умолчанию пусты: домены Frontend пользователь пока не выбрал.
-  Параметры не подключены к HTTP-слою; CORS и cookie пока не устанавливаются.
+  CORS уже подключён к приложению, функции cookie готовы к использованию
+  в будущих endpoints. Подробности — в [браузерной схеме](browser-auth.md).
 - При истечении Access Token Frontend вызывает refresh и сохраняет новый
   Access Token в памяти. Срок Refresh Token по ТЗ — 7 дней.
 - Пользователь согласовал ротацию: при успешном refresh старый Refresh Token

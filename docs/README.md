@@ -10,6 +10,7 @@
 | [Проверки безопасности](security-checks.md) | Для Gitleaks, pip-audit, локального запуска и разбора находок |
 | [Конфигурация](configuration.md) | При изменении настроек и переменных окружения |
 | [Пароли и токены](cryptography.md) | Для Argon2id, JWT RS256, генерации Refresh Token и настройки PEM-ключей |
+| [Cookie, CORS и CSRF](browser-auth.md) | Для браузерных запросов, разрешённых origins и защиты операций сессии |
 | [PostgreSQL](database.md) | Для настройки подключения, работы с фабриками и изучения ORM-моделей |
 | [Миграции](migrations.md) | Для применения, отката и создания миграций Alembic только в `auth` |
 | [Docker и запуск](docker.md) | Для Compose с PostgreSQL, сборки образа и автоматических миграций |
@@ -23,8 +24,8 @@
 
 - Фабрика FastAPI и запуск приложения из `src/`.
 - Настройки через Pydantic Settings, окружение и необязательный `.env`.
-- Подготовлены `JWTSettings`, `AuthSettings` и схемы данных auth API;
-  к HTTP-слою они пока не подключены.
+- Подготовлены `JWTSettings` и схемы данных auth API; `AuthSettings` подключён
+  к CORS и CSRF, добавлены общие функции Refresh cookie.
 - Реализованы асинхронные операции Argon2id и JWT RS256, проверка RSA-пары
   из окружения, генерация и SHA-256-хеширование Refresh Token.
 - Настройки PostgreSQL и асинхронные фабрики engine и сессий.

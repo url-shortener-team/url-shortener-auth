@@ -362,3 +362,27 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_logout_postgres.py -q
 независимость сессий, оба порядка конкуренции с refresh и сквозной
 парольный сценарий с реальными JWT и PostgreSQL.
 Контракт и ограничения — в [завершении сессии](logout.md).
+
+## Проверка готовности задачи #6
+
+Состав работ и критерии — в [issue #6](https://github.com/url-shortener-team/url-shortener-auth/issues/6).
+Реализованы все пять endpoints: register, login, me, refresh и logout.
+Проверены Argon2id, JWT RS256, уникальность имени, ошибочные данные,
+CSRF/CORS/cookie, одноразовая ротация, конкуренция и rollback.
+Конфигурация и передача публичного ключа потребителю описаны
+в [криптографии](cryptography.md#создание-ключей-для-окружения).
+
+Отдельная проверка ошибки PostgreSQL подтверждает, что хеш из `DETAIL`
+не попадает в traceback серверного логгера при `APP_DEBUG=false`:
+
+```bash
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_auth_logging_postgres.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m 'not compose' -q
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked mypy
+```
+
+Окончательные домены Frontend, браузерные параметры развёртывания
+и обмен публичным ключом с командой Link Service относятся к внешнему
+интеграционному согласованию. Реальные секреты в репозиторий не добавляются.

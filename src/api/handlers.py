@@ -1,8 +1,10 @@
+import logging
 from collections.abc import Mapping
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
 from core.exceptions import (
@@ -14,6 +16,8 @@ from core.exceptions import (
     PermissionDeniedError,
 )
 from schemas.errors import ErrorResponse
+
+logger = logging.getLogger(__name__)
 
 _HTTP_ERRORS: dict[int, tuple[str, str]] = {
     status.HTTP_400_BAD_REQUEST: ("bad_request", "Invalid request."),
@@ -119,6 +123,7 @@ async def request_validation_error_handler(
 
 
 async def unexpected_error_handler(_request: Request, _exc: Exception) -> JSONResponse:
+    logger.error("Unhandled application error (%s).", type(_exc).__name__)
     return _error_response(status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
@@ -135,6 +140,8 @@ def register_exception_handlers(application: FastAPI) -> None:
     application.exception_handler(RequestValidationError)(
         request_validation_error_handler
     )
+    if not application.debug:
+        application.exception_handler(SQLAlchemyError)(unexpected_error_handler)
     application.exception_handler(Exception)(unexpected_error_handler)
     application.router.responses.update(
         {

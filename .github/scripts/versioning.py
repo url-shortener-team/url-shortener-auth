@@ -5,6 +5,8 @@ import re
 import subprocess
 import tomllib
 from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 TITLE = re.compile(
     r"(?P<type>feat|fix|perf|refactor|chore|docs|test|ci|build|style)"
@@ -48,6 +50,40 @@ def read_versions() -> tuple[str, dict, dict]:
             "Project and lock versions must contain the same stable SemVer"
         )
     return version, project, lock
+
+
+def find_merged_pr(repository: str, sha: str, token: str) -> dict | None:
+    request = Request(
+        f"https://api.github.com/repos/{repository}/commits/{sha}/pulls?per_page=100",
+        headers={
+            "Accept": "application/vnd.github+json",
+            "Authorization": f"Bearer {token}",
+            "User-Agent": "auth-service-versioning",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+    )
+    try:
+        with urlopen(request, timeout=30) as response:
+            pull_requests = json.load(response)
+    except HTTPError as error:
+        raise RuntimeError(f"GitHub PR lookup failed (HTTP {error.code})") from None
+    except URLError:
+        raise RuntimeError("GitHub PR lookup failed due to a network error") from None
+    matches = [
+        pr
+        for pr in pull_requests
+        if pr.get("merged_at")
+        and pr.get("merge_commit_sha") == sha
+        and pr["base"]["ref"] == "main"
+        and pr["base"]["repo"]["full_name"].lower() == repository.lower()
+    ]
+    if len(matches) > 1:
+        raise ValueError(
+            "Multiple merged PRs match this commit; version was not published"
+        )
+    if not matches:
+        return None
+    return {**matches[0], "merged": True}
 
 
 def publish_version(pr: dict, level: str) -> dict[str, str]:
@@ -123,12 +159,28 @@ def main() -> None:
         check_image_source(os.environ["VERSION"], os.environ["TAG"], os.environ["SHA"])
         print("Image source verified")
         return
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    pr = event["pull_request"]
-    level = bump_level(pr["title"], pr.get("body") or "")
-    outputs = {"bump": level}
     if arguments.command == "bump":
-        outputs = publish_version(pr, level)
+        if (
+            os.environ["GITHUB_EVENT_NAME"] != "push"
+            or os.environ["GITHUB_REF"] != "refs/heads/main"
+        ):
+            raise ValueError("Version bump requires a push to main")
+        pr = find_merged_pr(
+            os.environ["GITHUB_REPOSITORY"],
+            os.environ["GITHUB_SHA"],
+            os.environ["GITHUB_TOKEN"],
+        )
+    else:
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+        pr = event["pull_request"]
+    if pr is None:
+        level = "none"
+        outputs = {"bumped": "false", "version": "", "tag": "", "sha": ""}
+    else:
+        level = bump_level(pr["title"], pr.get("body") or "")
+        outputs = {"bump": level}
+        if arguments.command == "bump":
+            outputs = publish_version(pr, level)
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         for name, value in outputs.items():
             output.write(f"{name}={value}\n")

@@ -3,8 +3,8 @@
 Часть 3 задачи #6 подключает `AuthSettings` к фабрике приложения и настраивает
 CORS. Добавлены функции cookie и auth-роутер с CSRF-зависимостью. В части 4
 подключена [регистрация](registration.md), в части 5 — [вход по паролю](login.md).
-В части 6 подключён [`/me` с JWT](authentication.md); refresh и logout
-появятся в следующих частях.
+В части 6 подключён [`/me` с JWT](authentication.md), в части 7 —
+[refresh с ротацией](refresh.md). Logout появится в следующей части.
 Рабочие `/health` и `/ready` продолжают работать без JWT.
 
 ## Конфигурация приложения
@@ -102,7 +102,7 @@ endpoints: они создаются только внутри HTTP-тестов
 
 ## Refresh cookie
 
-`api/cookies.py` содержит HTTP-функции; установка cookie используется регистрацией и входом:
+`api/cookies.py` содержит HTTP-функции; установка cookie используется регистрацией, входом и refresh:
 
 - `set_refresh_cookie(response, token, settings)` — устанавливает cookie
   со сроком `Max-Age=AUTH_REFRESH_TOKEN_TTL_SECONDS`.

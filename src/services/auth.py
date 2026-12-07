@@ -40,6 +40,16 @@ class AuthService:
             raise AuthenticationError
         return UserResponse.model_validate(user)
 
+    async def refresh(self, refresh_token: str) -> SessionTokens:
+        token = await self._uow.refresh_tokens.find_by_hash_for_update(
+            hash_refresh_token(refresh_token)
+        )
+        now = datetime.now(UTC)
+        if token is None or token.revoked_at is not None or token.expires_at <= now:
+            raise AuthenticationError
+        await self._uow.refresh_tokens.revoke(token.id, revoked_at=now)
+        return await self._create_session(token.user_id)
+
     async def _create_session(self, user_id: UUID) -> SessionTokens:
         refresh_token = generate_refresh_token()
         await self._uow.refresh_tokens.create(

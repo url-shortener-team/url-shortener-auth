@@ -5,6 +5,7 @@ from core.dependencies import (
     AuthServiceDep,
     AuthSettingsDep,
     CurrentUserDep,
+    RefreshTokenDep,
     require_csrf,
 )
 from schemas.auth import AuthResponse, CredentialsRequest, UserResponse
@@ -63,6 +64,30 @@ async def login(
     settings: AuthSettingsDep,
 ) -> AuthResponse:
     tokens = await service.login(credentials)
+    set_refresh_cookie(response, tokens.refresh_token.get_secret_value(), settings)
+    return AuthResponse(
+        access_token=tokens.access_token.get_secret_value(),
+        expires_in=tokens.expires_in,
+    )
+
+
+@router.post(
+    "/refresh",
+    description="Rotates the HttpOnly refresh cookie configured by AUTH_COOKIE_NAME.",
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "model": ErrorResponse,
+            "description": "A valid, unexpired and unrevoked Refresh Token is required.",
+        }
+    },
+)
+async def refresh(
+    refresh_token: RefreshTokenDep,
+    response: Response,
+    service: AuthServiceDep,
+    settings: AuthSettingsDep,
+) -> AuthResponse:
+    tokens = await service.refresh(refresh_token)
     set_refresh_cookie(response, tokens.refresh_token.get_secret_value(), settings)
     return AuthResponse(
         access_token=tokens.access_token.get_secret_value(),

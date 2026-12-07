@@ -339,3 +339,14 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_current_user_postgres.py 
 `/me`, отсутствующий пользователь, безопасные ошибки и отсутствие записи
 в БД при чтении. Контракт и схема зависимостей — в
 [JWT-авторизации](authentication.md).
+
+## Проверки обновления сессии
+
+```bash
+uv run --locked pytest tests/test_refresh.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_refresh_postgres.py -q
+```
+
+Проверяются ротация и replay, новый срок от обновления, хеши и JWT,
+один успешный конкурентный запрос и rollback с повтором старого токена.
+Контракт, транзакция и пример curl — в [обновлении сессии](refresh.md).

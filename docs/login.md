@@ -3,7 +3,8 @@
 `POST /api/v1/auth/login` проверяет username и пароль, выдаёт Access Token
 и устанавливает HttpOnly Refresh cookie. Access Token можно использовать
 для [получения текущего пользователя](authentication.md).
-Refresh и logout остаются следующими этапами задачи #6.
+Обновление сессии реализовано через [refresh](refresh.md);
+logout остаётся следующим этапом задачи #6.
 
 ## Запрос и ответ
 

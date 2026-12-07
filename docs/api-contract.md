@@ -1,17 +1,19 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, /me, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, /me, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
 пароль существующего пользователя и выдаёт новую сессию. Схемы, JWT, CORS
 и CSRF подключены к обеим операциям. `GET /api/v1/auth/me` проверяет JWT
-и возвращает публичные данные пользователя. Остальные бизнес-endpoints таблицы остаются планом.
+и возвращает публичные данные пользователя. `POST /api/v1/auth/refresh`
+ротирует Refresh Token и выдаёт новую пару токенов.
+Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
 с Frontend/Link Service ещё впереди; API Keys и GitHub OAuth ниже описывают
 планируемые контракты. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
-[авторизации](authentication.md).
+[авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -88,7 +90,7 @@ JSON-ответ должен передавать токен клиенту.
 | --- | --- | --- | --- | --- |
 | `POST /api/v1/auth/register` | Публичный | `CredentialsRequest` | 201, `AuthResponse` и cookie с Refresh Token | Реализован |
 | `POST /api/v1/auth/login` | Публичный | `CredentialsRequest` | 200, `AuthResponse` и cookie с Refresh Token | Реализован |
-| `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` | План |
+| `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` и новая Refresh cookie | Реализован |
 | `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | План |
 | `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
 | `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | План |
@@ -118,14 +120,15 @@ API Keys не заменяют JWT для управления ключами и
   без общего Domain. В функциях установки и удаления cookie HttpOnly обязателен,
   а ответы получают Cache-Control: no-store.
   Origins по умолчанию пусты: домены Frontend пользователь пока не выбрал.
-  CORS и cookie подключены к регистрации; остальные операции сессии
-  будут добавляться в следующих частях. Подробности — в [браузерной схеме](browser-auth.md).
+  CORS и cookie подключены к регистрации, входу и refresh; logout
+  будет добавлен в следующей части. Подробности — в [браузерной схеме](browser-auth.md).
 - При истечении Access Token Frontend вызывает refresh и сохраняет новый
   Access Token в памяти. Срок Refresh Token по ТЗ — 7 дней.
 - Пользователь согласовал ротацию: при успешном refresh старый Refresh Token
   отзывается, новый устанавливается в HttpOnly cookie со сроком действия
-  **7 дней с момента обновления**. Это согласованное поведение для задачи #6,
-  которое ещё не реализовано.
+  **7 дней с момента обновления**. Ротация реализована одной транзакцией
+  под блокировкой строки: два запроса с одним токеном дают один 200 и один 401.
+  Неуспешный refresh не устанавливает и не удаляет cookie.
 - После logout Refresh Token недействителен, Frontend удаляет Access Token
   из памяти. Немедленный отзыв уже выданного JWT в текущий контракт не включён;
   срок Access Token — 15 минут.
@@ -171,8 +174,8 @@ PEM-содержимое передаётся через `JWT_PRIVATE_KEY` и `J
 неверном запросе. Неизвестный username и неверный пароль при login
 возвращают одинаковый 401; парольный вход в аккаунт без пароля тоже даёт
 этот ответ. Ошибки используют существующий `ErrorResponse`.
-При реализации refresh истёкший, отозванный и заменённый Refresh Token
-не должен приниматься. Новые бизнес-обработчики на этом этапе не добавлялись.
+Refresh отклоняет отсутствующий, неизвестный, истёкший, отозванный и заменённый
+Refresh Token с одинаковым 401. Новые бизнес-обработчики на этом этапе не добавлялись.
 
 ### API Key
 
@@ -235,7 +238,7 @@ Link Service не читает таблицы Auth Service. Недоступно
   публичного ключа — с Frontend и Link Service.
 - Имена, Path, Secure и SameSite cookies, разрешённые CORS origins
   и механизм CSRF-защиты — с Frontend.
-- Поведение Frontend при повторных или конкурентных refresh-запросах.
+- Координация конкурентных refresh-запросов во Frontend с учётом одноразовой ротации.
 - Адрес возврата из GitHub OAuth и способ передачи ошибок/отмены во Frontend.
 - Предлагаемые заголовки JWT/API Key и внутренней аутентификации — с Link Service.
 

@@ -64,6 +64,16 @@ async def get_auth_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
+async def get_refresh_token(request: Request, settings: AuthSettingsDep) -> str:
+    token = request.cookies.get(settings.cookie_name)
+    if not token:
+        raise AuthenticationError
+    return token
+
+
+RefreshTokenDep = Annotated[str, Depends(get_refresh_token)]
+
+
 async def get_bearer_token(
     request: Request,
     credentials: Annotated[

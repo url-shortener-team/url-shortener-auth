@@ -22,6 +22,8 @@
 
 - Фабрика FastAPI и запуск приложения из `src/`.
 - Настройки через Pydantic Settings, окружение и необязательный `.env`.
+- Подготовлены `JWTSettings`, `AuthSettings` и схемы данных auth API;
+  к HTTP-слою они пока не подключены.
 - Настройки PostgreSQL и асинхронные фабрики engine и сессий.
 - ORM-модели пользователей, API Keys и Refresh Tokens в схеме `auth`.
 - Первоначальная миграция Alembic, фильтры схемы и таблица версий в `auth`.

@@ -1,5 +1,6 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
+from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
@@ -110,6 +111,36 @@ async def get_bearer_token(
 
 
 BearerTokenDep = Annotated[str, Depends(get_bearer_token)]
+
+
+async def get_internal_service_token(
+    request: Request,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(
+            HTTPBearer(
+                auto_error=False,
+                scheme_name="InternalServiceBearer",
+                description="Shared internal service token.",
+            )
+        ),
+    ],
+) -> str:
+    if credentials is None or len(request.headers.getlist("authorization")) != 1:
+        raise AuthenticationError
+    return credentials.credentials
+
+
+InternalServiceTokenDep = Annotated[str, Depends(get_internal_service_token)]
+
+
+async def require_internal_service_token(
+    token: InternalServiceTokenDep, settings: InternalServiceSettingsDep
+) -> None:
+    if not compare_digest(
+        token.encode(), settings.service_token.get_secret_value().encode()
+    ):
+        raise AuthenticationError
 
 
 async def get_access_token_claims(

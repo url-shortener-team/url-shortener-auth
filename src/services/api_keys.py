@@ -1,8 +1,15 @@
+import re
 from datetime import UTC, datetime
 from uuid import UUID
 
+from core.exceptions import AuthenticationError
 from db.uow import UnitOfWork
-from schemas.api_keys import ApiKeyResponse, CreateApiKeyRequest, CreatedApiKeyResponse
+from schemas.api_keys import (
+    ApiKeyResponse,
+    CreateApiKeyRequest,
+    CreatedApiKeyResponse,
+    VerifyApiKeyResponse,
+)
 from utils.api_keys import generate_api_key, hash_api_key
 
 
@@ -32,3 +39,11 @@ class ApiKeyService:
             key_id, user_id=user_id, revoked_at=datetime.now(UTC)
         )
         await self._uow.commit()
+
+    async def verify(self, api_key: str) -> VerifyApiKeyResponse:
+        if re.fullmatch(r"usk_[A-Za-z0-9_-]{43}", api_key) is None:
+            raise AuthenticationError
+        key = await self._uow.api_keys.find_by_hash(hash_api_key(api_key))
+        if key is None or key.revoked_at is not None:
+            raise AuthenticationError
+        return VerifyApiKeyResponse(user_id=key.user_id)

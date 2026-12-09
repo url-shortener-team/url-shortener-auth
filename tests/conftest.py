@@ -21,8 +21,19 @@ from fastapi import FastAPI
 from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from core.config import AuthSettings, DatabaseSettings, JWTSettings, Settings
-from core.dependencies import get_auth_settings, get_jwt_manager, get_jwt_settings
+from core.config import (
+    AuthSettings,
+    DatabaseSettings,
+    InternalServiceSettings,
+    JWTSettings,
+    Settings,
+)
+from core.dependencies import (
+    get_auth_settings,
+    get_internal_service_settings,
+    get_jwt_manager,
+    get_jwt_settings,
+)
 from db.session import create_engine
 
 
@@ -85,6 +96,23 @@ def registration_app(
         get_auth_settings.cache_clear()
         get_jwt_settings.cache_clear()
         get_jwt_manager.cache_clear()
+
+
+@pytest.fixture
+def internal_service_settings() -> InternalServiceSettings:
+    return InternalServiceSettings(
+        _env_file=None, service_token="example-internal-service-token"
+    )
+
+
+@pytest.fixture
+def internal_app(
+    registration_app: FastAPI, internal_service_settings: InternalServiceSettings
+) -> FastAPI:
+    registration_app.dependency_overrides[get_internal_service_settings] = lambda: (
+        internal_service_settings
+    )
+    return registration_app
 
 
 @pytest.fixture(scope="session")

@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, управление API Keys, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, управление и внутренняя проверка API Keys, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -12,15 +12,16 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 `POST /api/v1/api-keys` создаёт пользовательский ключ по JWT.
 `GET /api/v1/api-keys` возвращает метаданные действующих ключей владельца.
 `DELETE /api/v1/api-keys/{id}` отзывает собственный ключ по JWT.
+`POST /internal/api-keys/verify` проверяет API Key по сервисному Bearer-токену.
 Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; внутренняя проверка API Keys и GitHub OAuth
-ниже описывают планируемые контракты. Подробности — в [регистрации](registration.md)
+с Frontend/Link Service ещё впереди; GitHub OAuth ниже описывает планируемый
+контракт. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
 Для задачи #7 подключены POST создания, GET списка и DELETE отзыва ключей.
-Внутренний verify остаётся планом. Контракт — в [API Keys](api-keys.md).
+Внутренний verify тоже реализован. Контракт — в [API Keys](api-keys.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -107,7 +108,7 @@ JSON-ответ должен передавать токен клиенту.
 | `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | Реализован |
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | Реализован |
 | `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | Реализован |
-| `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | План |
+| `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | Реализован |
 | `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | План |
 | `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
 
@@ -207,7 +208,7 @@ Refresh Token с одинаковым 401. Новые бизнес-обрабо�
 Если одновременно переданы пользовательский JWT и API Key, предлагается
 отклонять запрос с 400, чтобы источник идентичности был однозначным.
 
-Согласованный запрос внутренней проверки, который будет реализован в части 5:
+Реализованный запрос внутренней проверки:
 
 ```http
 POST /internal/api-keys/verify
@@ -218,10 +219,13 @@ Content-Type: application/json
 ```
 
 В ответ возвращается только `user_id` владельца. Сервисный токен соответствует
-конфигурации `INTERNAL_SERVICE_TOKEN`; класс настроек и его зависимость
-подготовлены. Сам endpoint ещё не реализован. При его реализации сервисный
-токен проверяется до БД через `secrets.compare_digest`; неверный/отсутствующий
+конфигурации `INTERNAL_SERVICE_TOKEN`. Сервисный токен проверяется до БД
+через `secrets.compare_digest`; неверный/отсутствующий
 сервисный токен и недействительный API Key дают 401.
+Непустой API Key неверного формата, неизвестный или отозванный — одинаковый 401;
+пустой ключ, неверный тип или дополнительные поля — 422.
+Verify не использует пользовательский JWT, не вызывает commit и возвращает
+только `user_id` с `Cache-Control: no-store`. В OpenAPI — `InternalServiceBearer`.
 Чужой/неизвестный UUID при отзыве — 404, повторный отзыв собственного ключа — 204.
 
 Сетевую изоляцию согласовано обеспечить на reverse proxy при интеграции:

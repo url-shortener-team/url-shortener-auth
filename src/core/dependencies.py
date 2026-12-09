@@ -5,7 +5,12 @@ from typing import Annotated
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from core.config import AuthSettings, DatabaseSettings, JWTSettings
+from core.config import (
+    AuthSettings,
+    DatabaseSettings,
+    InternalServiceSettings,
+    JWTSettings,
+)
 from core.exceptions import AuthenticationError, CSRFError
 from db.session import create_engine, create_session_factory
 from db.uow import UnitOfWork
@@ -21,6 +26,16 @@ def get_auth_settings() -> AuthSettings:
 
 
 AuthSettingsDep = Annotated[AuthSettings, Depends(get_auth_settings)]
+
+
+@lru_cache
+def get_internal_service_settings() -> InternalServiceSettings:
+    return InternalServiceSettings()
+
+
+InternalServiceSettingsDep = Annotated[
+    InternalServiceSettings, Depends(get_internal_service_settings)
+]
 
 
 @lru_cache

@@ -16,6 +16,8 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
+Для задачи #7 подготовлены DTO и настройки API Keys;
+их HTTP-endpoints пока не подключены. Контракт — в [API Keys](api-keys.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -54,7 +56,7 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 | `CredentialsRequest` | `username: string`, `password: string` |
 | `UserResponse` | `id: UUID`, `username: string`, `created_at: datetime` |
 | `AuthResponse` | `access_token: string`, `token_type: "bearer"`, `expires_in: положительное целое`, по умолчанию `900` |
-| `CreateApiKeyRequest` | `name: string` |
+| `CreateApiKeyRequest` | `name: string`, 1–100 символов после обрезания пробелов по краям |
 | `ApiKeyResponse` | `id: UUID`, `name: string`, `created_at: datetime` |
 | `CreatedApiKeyResponse` | Поля `ApiKeyResponse` и однократно возвращаемое `key: string` |
 | `VerifyApiKeyRequest` | `api_key: string` |
@@ -84,7 +86,11 @@ Refresh Token передаётся через HttpOnly cookie, а Access Token �
 `AuthResponse` содержит непустой Access Token и скрывает его только в `repr`:
 JSON-ответ должен передавать токен клиенту.
 `UserResponse` извлекает из ORM только `id`, `username`, `created_at`;
-дата обязана содержать часовой пояс. Остальные DTO таблицы ещё не реализованы.
+дата обязана содержать часовой пояс. Пять DTO для API Keys реализованы
+в [schemas/api_keys.py](../src/schemas/api_keys.py), HTTP-ручки пока не подключены.
+`VerifyApiKeyRequest.api_key` — непустой `SecretStr` без нормализации.
+`CreatedApiKeyResponse.key` включён в JSON создания и скрыт в `repr`.
+Запросы создания/проверки отклоняют дополнительные поля, включая `user_id`.
 
 ## Endpoints
 
@@ -184,11 +190,13 @@ Refresh Token с одинаковым 401. Новые бизнес-обрабо�
 
 ### API Key
 
-Предлагается принимать ключ в Link Service через `X-API-Key: <key>`.
+Согласовано принимать ключ в Link Service через `X-API-Key: <key>`.
+Формат — `usk_` + 32 случайных байта в base64url без padding;
+в БД сохраняется SHA-256 полного ключа. Срока истечения и scopes нет.
 Если одновременно переданы пользовательский JWT и API Key, предлагается
 отклонять запрос с 400, чтобы источник идентичности был однозначным.
 
-Для внутренней проверки предлагается:
+Согласованный запрос внутренней проверки, который будет реализован в части 5:
 
 ```http
 POST /internal/api-keys/verify
@@ -199,8 +207,16 @@ Content-Type: application/json
 ```
 
 В ответ возвращается только `user_id` владельца. Сервисный токен соответствует
-конфигурации `INTERNAL_SERVICE_TOKEN`. Endpoint доступен только во внутренней
-сети и не публикуется наружу. Отозванный ключ не проходит проверку.
+конфигурации `INTERNAL_SERVICE_TOKEN`; класс настроек и его зависимость
+подготовлены. Сам endpoint ещё не реализован. При его реализации сервисный
+токен проверяется до БД через `secrets.compare_digest`; неверный/отсутствующий
+сервисный токен и недействительный API Key дают 401.
+Чужой/неизвестный UUID при отзыве — 404, повторный отзыв собственного ключа — 204.
+
+Сетевую изоляцию согласовано обеспечить на reverse proxy при интеграции:
+закрыть внешний доступ к `/internal/*` и доступ извне к прямому порту
+Auth Service. Link Service использует внутренний адрес. Сейчас эти сетевые
+правила не настроены, дополнительные сервисы в Compose не добавляются.
 
 Link Service не читает таблицы Auth Service. Недоступность проверки API Key
 не должна приводить к разрешению запроса без подтверждения владельца.
@@ -245,7 +261,8 @@ Link Service не читает таблицы Auth Service. Недоступно
   и механизм CSRF-защиты — с Frontend.
 - Координация конкурентных refresh-запросов во Frontend с учётом одноразовой ротации.
 - Адрес возврата из GitHub OAuth и способ передачи ошибок/отмены во Frontend.
-- Предлагаемые заголовки JWT/API Key и внутренней аутентификации — с Link Service.
+- Подтверждение согласованного контракта `X-API-Key` и межсервисного Bearer
+  с командой Link Service; сетевые правила для `/internal/*` при развёртывании.
 
 Эти пункты не являются реализованными возможностями или утверждёнными
 требованиями. Уточнения вносятся в контракт перед задачами, которые от них зависят.

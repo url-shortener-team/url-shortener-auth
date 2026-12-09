@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, создание API Key, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -9,15 +9,16 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 и возвращает публичные данные пользователя. `POST /api/v1/auth/refresh`
 ротирует Refresh Token и выдаёт новую пару токенов.
 `POST /api/v1/auth/logout` отзывает текущий Refresh Token и удаляет cookie.
+`POST /api/v1/api-keys` создаёт пользовательский ключ по JWT.
 Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; API Keys и GitHub OAuth ниже описывают
-планируемые контракты. Подробности — в [регистрации](registration.md)
+с Frontend/Link Service ещё впереди; список/отзыв/проверка API Keys и GitHub OAuth
+ниже описывают планируемые контракты. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
-Для задачи #7 подготовлены DTO и настройки API Keys;
-их HTTP-endpoints пока не подключены. Контракт — в [API Keys](api-keys.md).
+Для задачи #7 подготовлены DTO и настройки API Keys, подключён POST создания.
+Остальные endpoints ключей остаются планом. Контракт — в [API Keys](api-keys.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -87,7 +88,7 @@ Refresh Token передаётся через HttpOnly cookie, а Access Token �
 JSON-ответ должен передавать токен клиенту.
 `UserResponse` извлекает из ORM только `id`, `username`, `created_at`;
 дата обязана содержать часовой пояс. Пять DTO для API Keys реализованы
-в [schemas/api_keys.py](../src/schemas/api_keys.py), HTTP-ручки пока не подключены.
+в [schemas/api_keys.py](../src/schemas/api_keys.py), подключена ручка создания ключа.
 `VerifyApiKeyRequest.api_key` — непустой `SecretStr` без нормализации.
 `CreatedApiKeyResponse.key` включён в JSON создания и скрыт в `repr`.
 Запросы создания/проверки отклоняют дополнительные поля, включая `user_id`.
@@ -101,7 +102,7 @@ JSON-ответ должен передавать токен клиенту.
 | `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` и новая Refresh cookie | Реализован |
 | `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | Реализован |
 | `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
-| `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | План |
+| `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | Реализован |
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | План |
 | `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | План |
 | `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | План |
@@ -110,6 +111,8 @@ JSON-ответ должен передавать токен клиенту.
 
 API Keys не заменяют JWT для управления ключами и вызова `/auth/me`:
 для этих endpoints в ТЗ явно задан JWT. Scopes у API Keys отсутствуют.
+Создание ключа требует только Bearer JWT, без Refresh cookie и CSRF-заголовка;
+возвращает `Cache-Control: no-store` и не устанавливает cookie.
 
 ## Контракт с Frontend
 

@@ -15,6 +15,7 @@ from core.exceptions import AuthenticationError, CSRFError
 from db.session import create_engine, create_session_factory
 from db.uow import UnitOfWork
 from schemas.auth import AccessTokenClaims, UserResponse
+from services.api_keys import ApiKeyService
 from services.auth import AuthService
 from services.health import HealthService
 from utils.tokens import JWTManager
@@ -77,6 +78,13 @@ async def get_auth_service(
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+async def get_api_key_service(uow: UOWDep) -> ApiKeyService:
+    return ApiKeyService(uow)
+
+
+ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
 
 
 async def get_refresh_token(request: Request, settings: AuthSettingsDep) -> str:

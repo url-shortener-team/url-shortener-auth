@@ -396,7 +396,7 @@ uv run --locked pytest tests/test_api_key_schemas.py tests/test_internal_service
 Часть 1 задачи #7 проверяет имена ключей, состав DTO, запрет подмены
 владельца, скрытие секретов, обязательность `INTERNAL_SERVICE_TOKEN`,
 приоритеты настроек и кеширование зависимости.
-Подключены POST создания и GET списка ключей; отзыв и verify относятся к следующим этапам.
+Подключены POST создания, GET списка и DELETE отзыва ключей; verify — следующий этап.
 Контракт — в [API Keys](api-keys.md).
 
 ## Проверки создания API Key
@@ -422,3 +422,14 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_listing_postgres.
 ключи, сортировка по дате/UUID, отсутствие секретов и commit при чтении,
 невозможность повторно получить полный ключ после создания.
 Контракт и пример запроса — в [списке ключей](api-keys.md#список-ключей).
+
+## Проверки отзыва API Key
+
+```bash
+uv run --locked pytest tests/test_api_key_revocation.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_revocation_postgres.py -q
+```
+
+Проверяются пустой 204, JWT/UUID, чужой и неизвестный ключ, владелец из JWT,
+повторный отзыв без смены даты, исчезновение из списка и rollback при сбоях.
+Контракт и пример запроса — в [отзыве ключа](api-keys.md#отзыв-ключа).

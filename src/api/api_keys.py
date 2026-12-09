@@ -1,3 +1,5 @@
+from uuid import UUID
+
 from fastapi import APIRouter, Response, status
 
 from core.dependencies import ApiKeyServiceDep, CurrentUserDep
@@ -35,3 +37,23 @@ async def get_api_keys(
     keys = await service.get_active(user_id=user.id)
     response.headers["Cache-Control"] = "no-store"
     return keys
+
+
+@router.delete(
+    "/{id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": ErrorResponse,
+            "description": "API key was not found.",
+        }
+    },
+)
+async def revoke_api_key(
+    id: UUID, user: CurrentUserDep, service: ApiKeyServiceDep
+) -> Response:
+    await service.revoke(key_id=id, user_id=user.id)
+    return Response(
+        status_code=status.HTTP_204_NO_CONTENT, headers={"Cache-Control": "no-store"}
+    )

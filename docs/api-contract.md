@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, создание и список API Keys, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, управление API Keys, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -11,15 +11,16 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 `POST /api/v1/auth/logout` отзывает текущий Refresh Token и удаляет cookie.
 `POST /api/v1/api-keys` создаёт пользовательский ключ по JWT.
 `GET /api/v1/api-keys` возвращает метаданные действующих ключей владельца.
+`DELETE /api/v1/api-keys/{id}` отзывает собственный ключ по JWT.
 Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; отзыв/проверка API Keys и GitHub OAuth
+с Frontend/Link Service ещё впереди; внутренняя проверка API Keys и GitHub OAuth
 ниже описывают планируемые контракты. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
-Для задачи #7 подготовлены DTO и настройки API Keys, подключены POST создания и GET списка.
-Остальные endpoints ключей остаются планом. Контракт — в [API Keys](api-keys.md).
+Для задачи #7 подключены POST создания, GET списка и DELETE отзыва ключей.
+Внутренний verify остаётся планом. Контракт — в [API Keys](api-keys.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -105,7 +106,7 @@ JSON-ответ должен передавать токен клиенту.
 | `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
 | `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | Реализован |
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | Реализован |
-| `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | План |
+| `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | Реализован |
 | `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | План |
 | `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | План |
 | `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
@@ -117,6 +118,9 @@ API Keys не заменяют JWT для управления ключами и
 Список также требует Bearer JWT и возвращает `Cache-Control: no-store`.
 В нём только `id`, `name`, `created_at` действующих ключей владельца;
 сортировка — `created_at`, затем UUID. Пустой результат — 200 с `[]`.
+Отзыв собственного ключа возвращает 204 без тела и `Cache-Control: no-store`;
+повторный отзыв сохраняет первую дату. Чужой/неизвестный UUID — одинаковый 404,
+некорректный UUID — 422. Запись хранится с `revoked_at`, в список не попадает.
 
 ## Контракт с Frontend
 

@@ -1,15 +1,22 @@
 from collections.abc import AsyncIterator
 from functools import lru_cache
+from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from core.config import AuthSettings, DatabaseSettings, JWTSettings
+from core.config import (
+    AuthSettings,
+    DatabaseSettings,
+    InternalServiceSettings,
+    JWTSettings,
+)
 from core.exceptions import AuthenticationError, CSRFError
 from db.session import create_engine, create_session_factory
 from db.uow import UnitOfWork
 from schemas.auth import AccessTokenClaims, UserResponse
+from services.api_keys import ApiKeyService
 from services.auth import AuthService
 from services.health import HealthService
 from utils.tokens import JWTManager
@@ -21,6 +28,16 @@ def get_auth_settings() -> AuthSettings:
 
 
 AuthSettingsDep = Annotated[AuthSettings, Depends(get_auth_settings)]
+
+
+@lru_cache
+def get_internal_service_settings() -> InternalServiceSettings:
+    return InternalServiceSettings()
+
+
+InternalServiceSettingsDep = Annotated[
+    InternalServiceSettings, Depends(get_internal_service_settings)
+]
 
 
 @lru_cache
@@ -64,6 +81,13 @@ async def get_auth_service(
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
+async def get_api_key_service(uow: UOWDep) -> ApiKeyService:
+    return ApiKeyService(uow)
+
+
+ApiKeyServiceDep = Annotated[ApiKeyService, Depends(get_api_key_service)]
+
+
 async def get_refresh_token(request: Request, settings: AuthSettingsDep) -> str:
     token = request.cookies.get(settings.cookie_name)
     if not token:
@@ -87,6 +111,36 @@ async def get_bearer_token(
 
 
 BearerTokenDep = Annotated[str, Depends(get_bearer_token)]
+
+
+async def get_internal_service_token(
+    request: Request,
+    credentials: Annotated[
+        HTTPAuthorizationCredentials | None,
+        Depends(
+            HTTPBearer(
+                auto_error=False,
+                scheme_name="InternalServiceBearer",
+                description="Shared internal service token.",
+            )
+        ),
+    ],
+) -> str:
+    if credentials is None or len(request.headers.getlist("authorization")) != 1:
+        raise AuthenticationError
+    return credentials.credentials
+
+
+InternalServiceTokenDep = Annotated[str, Depends(get_internal_service_token)]
+
+
+async def require_internal_service_token(
+    token: InternalServiceTokenDep, settings: InternalServiceSettingsDep
+) -> None:
+    if not compare_digest(
+        token.encode(), settings.service_token.get_secret_value().encode()
+    ):
+        raise AuthenticationError
 
 
 async def get_access_token_claims(

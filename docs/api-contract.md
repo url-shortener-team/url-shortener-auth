@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, управление и внутренняя проверка API Keys, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -9,13 +9,19 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 и возвращает публичные данные пользователя. `POST /api/v1/auth/refresh`
 ротирует Refresh Token и выдаёт новую пару токенов.
 `POST /api/v1/auth/logout` отзывает текущий Refresh Token и удаляет cookie.
+`POST /api/v1/api-keys` создаёт пользовательский ключ по JWT.
+`GET /api/v1/api-keys` возвращает метаданные действующих ключей владельца.
+`DELETE /api/v1/api-keys/{id}` отзывает собственный ключ по JWT.
+`POST /internal/api-keys/verify` проверяет API Key по сервисному Bearer-токену.
 Остальные бизнес-endpoints таблицы остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; API Keys и GitHub OAuth ниже описывают
-планируемые контракты. Подробности — в [регистрации](registration.md)
+с Frontend/Link Service ещё впереди; GitHub OAuth ниже описывает планируемый
+контракт. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
+Для задачи #7 подключены POST создания, GET списка и DELETE отзыва ключей.
+Внутренний verify тоже реализован. Контракт — в [API Keys](api-keys.md).
 
 Текущее устройство приложения описано в [архитектуре](architecture.md),
 реализованный формат ошибок — в [обработке ошибок](errors.md).
@@ -54,7 +60,7 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 | `CredentialsRequest` | `username: string`, `password: string` |
 | `UserResponse` | `id: UUID`, `username: string`, `created_at: datetime` |
 | `AuthResponse` | `access_token: string`, `token_type: "bearer"`, `expires_in: положительное целое`, по умолчанию `900` |
-| `CreateApiKeyRequest` | `name: string` |
+| `CreateApiKeyRequest` | `name: string`, 1–100 символов после обрезания пробелов по краям |
 | `ApiKeyResponse` | `id: UUID`, `name: string`, `created_at: datetime` |
 | `CreatedApiKeyResponse` | Поля `ApiKeyResponse` и однократно возвращаемое `key: string` |
 | `VerifyApiKeyRequest` | `api_key: string` |
@@ -84,7 +90,11 @@ Refresh Token передаётся через HttpOnly cookie, а Access Token �
 `AuthResponse` содержит непустой Access Token и скрывает его только в `repr`:
 JSON-ответ должен передавать токен клиенту.
 `UserResponse` извлекает из ORM только `id`, `username`, `created_at`;
-дата обязана содержать часовой пояс. Остальные DTO таблицы ещё не реализованы.
+дата обязана содержать часовой пояс. Пять DTO для API Keys реализованы
+в [schemas/api_keys.py](../src/schemas/api_keys.py), подключена ручка создания ключа.
+`VerifyApiKeyRequest.api_key` — непустой `SecretStr` без нормализации.
+`CreatedApiKeyResponse.key` включён в JSON создания и скрыт в `repr`.
+Запросы создания/проверки отклоняют дополнительные поля, включая `user_id`.
 
 ## Endpoints
 
@@ -95,15 +105,23 @@ JSON-ответ должен передавать токен клиенту.
 | `POST /api/v1/auth/refresh` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 200, `AuthResponse` и новая Refresh cookie | Реализован |
 | `POST /api/v1/auth/logout` | Refresh Token и CSRF-защита | Cookie, без JSON-тела | 204, отзыв текущего Refresh Token и удаление cookie | Реализован |
 | `GET /api/v1/auth/me` | JWT | Без тела | 200, `UserResponse` | Реализован |
-| `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | План |
-| `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | План |
-| `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | План |
-| `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | План |
+| `POST /api/v1/api-keys` | JWT | `CreateApiKeyRequest` | 201, `CreatedApiKeyResponse` | Реализован |
+| `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | Реализован |
+| `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | Реализован |
+| `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | Реализован |
 | `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | План |
 | `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
 
 API Keys не заменяют JWT для управления ключами и вызова `/auth/me`:
 для этих endpoints в ТЗ явно задан JWT. Scopes у API Keys отсутствуют.
+Создание ключа требует только Bearer JWT, без Refresh cookie и CSRF-заголовка;
+возвращает `Cache-Control: no-store` и не устанавливает cookie.
+Список также требует Bearer JWT и возвращает `Cache-Control: no-store`.
+В нём только `id`, `name`, `created_at` действующих ключей владельца;
+сортировка — `created_at`, затем UUID. Пустой результат — 200 с `[]`.
+Отзыв собственного ключа возвращает 204 без тела и `Cache-Control: no-store`;
+повторный отзыв сохраняет первую дату. Чужой/неизвестный UUID — одинаковый 404,
+некорректный UUID — 422. Запись хранится с `revoked_at`, в список не попадает.
 
 ## Контракт с Frontend
 
@@ -184,11 +202,13 @@ Refresh Token с одинаковым 401. Новые бизнес-обрабо�
 
 ### API Key
 
-Предлагается принимать ключ в Link Service через `X-API-Key: <key>`.
+Согласовано принимать ключ в Link Service через `X-API-Key: <key>`.
+Формат — `usk_` + 32 случайных байта в base64url без padding;
+в БД сохраняется SHA-256 полного ключа. Срока истечения и scopes нет.
 Если одновременно переданы пользовательский JWT и API Key, предлагается
 отклонять запрос с 400, чтобы источник идентичности был однозначным.
 
-Для внутренней проверки предлагается:
+Реализованный запрос внутренней проверки:
 
 ```http
 POST /internal/api-keys/verify
@@ -199,8 +219,19 @@ Content-Type: application/json
 ```
 
 В ответ возвращается только `user_id` владельца. Сервисный токен соответствует
-конфигурации `INTERNAL_SERVICE_TOKEN`. Endpoint доступен только во внутренней
-сети и не публикуется наружу. Отозванный ключ не проходит проверку.
+конфигурации `INTERNAL_SERVICE_TOKEN`. Сервисный токен проверяется до БД
+через `secrets.compare_digest`; неверный/отсутствующий
+сервисный токен и недействительный API Key дают 401.
+Непустой API Key неверного формата, неизвестный или отозванный — одинаковый 401;
+пустой ключ, неверный тип или дополнительные поля — 422.
+Verify не использует пользовательский JWT, не вызывает commit и возвращает
+только `user_id` с `Cache-Control: no-store`. В OpenAPI — `InternalServiceBearer`.
+Чужой/неизвестный UUID при отзыве — 404, повторный отзыв собственного ключа — 204.
+
+Сетевую изоляцию согласовано обеспечить на reverse proxy при интеграции:
+закрыть внешний доступ к `/internal/*` и доступ извне к прямому порту
+Auth Service. Link Service использует внутренний адрес. Сейчас эти сетевые
+правила не настроены, дополнительные сервисы в Compose не добавляются.
 
 Link Service не читает таблицы Auth Service. Недоступность проверки API Key
 не должна приводить к разрешению запроса без подтверждения владельца.
@@ -245,7 +276,8 @@ Link Service не читает таблицы Auth Service. Недоступно
   и механизм CSRF-защиты — с Frontend.
 - Координация конкурентных refresh-запросов во Frontend с учётом одноразовой ротации.
 - Адрес возврата из GitHub OAuth и способ передачи ошибок/отмены во Frontend.
-- Предлагаемые заголовки JWT/API Key и внутренней аутентификации — с Link Service.
+- Подтверждение согласованного контракта `X-API-Key` и межсервисного Bearer
+  с командой Link Service; сетевые правила для `/internal/*` при развёртывании.
 
 Эти пункты не являются реализованными возможностями или утверждёнными
 требованиями. Уточнения вносятся в контракт перед задачами, которые от них зависят.

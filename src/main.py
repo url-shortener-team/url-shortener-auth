@@ -1,10 +1,12 @@
 from fastapi import FastAPI
 from starlette.types import ASGIApp
 
+from api.api_keys import router as api_keys_router
 from api.auth import router as auth_router
 from api.cors import CORSMiddleware
 from api.handlers import register_exception_handlers
 from api.health import router as health_router
+from api.internal import router as internal_router
 from core.config import AuthSettings, Settings
 from core.dependencies import get_auth_settings
 
@@ -38,6 +40,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     register_exception_handlers(application)
     application.include_router(health_router)
     application.include_router(auth_router)
+    application.include_router(api_keys_router)
+    application.include_router(internal_router)
     return application
 
 

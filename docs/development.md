@@ -386,3 +386,77 @@ uv run --locked mypy
 Окончательные домены Frontend, браузерные параметры развёртывания
 и обмен публичным ключом с командой Link Service относятся к внешнему
 интеграционному согласованию. Реальные секреты в репозиторий не добавляются.
+
+## Проверки схем API Keys и межсервисных настроек
+
+```bash
+uv run --locked pytest tests/test_api_key_schemas.py tests/test_internal_service_settings.py -q
+```
+
+Часть 1 задачи #7 проверяет имена ключей, состав DTO, запрет подмены
+владельца, скрытие секретов, обязательность `INTERNAL_SERVICE_TOKEN`,
+приоритеты настроек и кеширование зависимости.
+Подключены POST создания, GET списка, DELETE отзыва и внутренний verify.
+Контракт — в [API Keys](api-keys.md).
+
+## Проверки создания API Key
+
+```bash
+uv run --locked pytest tests/test_api_key_generation.py tests/test_api_key_creation.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_creation_postgres.py -q
+```
+
+Проверяются формат и генерация ключей, SHA-256, привязка к JWT-владельцу,
+отсутствие хеша в ответе, запрет подмены user_id, повторные имена,
+rollback при сбоях записи/commit и отсутствие ключа/хеша в ошибках и логах
+при нарушении уникальности хеша.
+
+## Проверки списка API Keys
+
+```bash
+uv run --locked pytest tests/test_api_key_listing.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_listing_postgres.py -q
+```
+
+Проверяются доступ по JWT, пустая выборка, изоляция владельцев, отозванные
+ключи, сортировка по дате/UUID, отсутствие секретов и commit при чтении,
+невозможность повторно получить полный ключ после создания.
+Контракт и пример запроса — в [списке ключей](api-keys.md#список-ключей).
+
+## Проверки отзыва API Key
+
+```bash
+uv run --locked pytest tests/test_api_key_revocation.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_revocation_postgres.py -q
+```
+
+Проверяются пустой 204, JWT/UUID, чужой и неизвестный ключ, владелец из JWT,
+повторный отзыв без смены даты, исчезновение из списка и rollback при сбоях.
+Контракт и пример запроса — в [отзыве ключа](api-keys.md#отзыв-ключа).
+
+## Проверки внутреннего verify
+
+```bash
+uv run --locked pytest tests/test_api_key_verification.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_verification_postgres.py -q
+```
+
+Проверяются сервисный Bearer и compare_digest, отказ до БД, конфигурация,
+неподходящие/дублированные заголовки, отсутствие пользовательской JWT-проверки,
+валидация тела и формата ключа, владельцы, неизвестный/отозванный ключ,
+повторная проверка после отзыва, отсутствие commit и секретов в ошибках/логах.
+
+## Итоговая проверка API Keys
+
+```bash
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_api_key_lifecycle_postgres.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m 'not compose' -q
+```
+
+Первый тест проходит полный HTTP-цикл двух зарегистрированных пользователей:
+создание, список, verify, чужой ключ, разделение credentials, отзыв и повторная
+проверка. Второй вызывает реальный конфликт хеша и проверяет rollback,
+действие прежнего ключа и отсутствие секретов в серверных логах.
+Оба включают SQL-логирование INFO и используют только временную PostgreSQL
+и тестовые секреты. Матрица готовности и граница интеграции —
+в [API Keys](api-keys.md#итоговая-проверка-задачи-7).

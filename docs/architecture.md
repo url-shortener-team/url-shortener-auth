@@ -3,7 +3,9 @@
 Auth Service отвечает за пользователей, парольную аутентификацию, GitHub OAuth,
 JWT, Refresh Tokens и API Keys. Полная функциональность описана в
 [API-контракте](api-contract.md); реализованы каркас, PostgreSQL и парольный
-жизненный цикл сессии. API Keys и GitHub OAuth остаются следующими задачами.
+жизненный цикл сессии. Для API Keys реализованы DTO, настройки, генерация
+и создание/список/отзыв ключей по JWT, внутренняя проверка по сервисному токену.
+GitHub OAuth остаётся следующей задачей.
 
 ## Структура исходников
 
@@ -13,6 +15,8 @@ src/
 │   ├── handlers.py
 │   ├── health.py
 │   ├── auth.py
+│   ├── api_keys.py
+│   ├── internal.py
 │   ├── cookies.py
 │   └── cors.py
 ├── core/
@@ -33,13 +37,16 @@ src/
 │   ├── session.py
 │   └── uow.py
 ├── schemas/
+│   ├── api_keys.py
 │   ├── auth.py
 │   ├── errors.py
 │   └── health.py
 ├── services/
+│   ├── api_keys.py
 │   ├── auth.py
 │   └── health.py
 ├── utils/
+│   ├── api_keys.py
 │   ├── passwords.py
 │   └── tokens.py
 ├── main.py
@@ -61,6 +68,22 @@ AuthService получает открытый UoW,
 JWTManager и AuthSettings через HTTP DI; сервиса не касается настройка cookie. Cookie/CORS/CSRF относятся
 к HTTP-слою, криптографические функции — к `utils/`. Подробности —
 в [браузерной схеме](browser-auth.md).
+
+`api/api_keys.py` содержит POST создания, GET списка и DELETE отзыва ключей.
+Они принимают `CurrentUserDep` и `ApiKeyServiceDep`; проверка пользователя
+и операции ключей используют один открытый UoW запроса.
+`ApiKeyService` генерирует ключ через `utils/api_keys.py`,
+сохраняет SHA-256 через `uow.api_keys` и явно вызывает commit.
+При чтении `get_active` использует выборку репозитория по владельцу,
+возвращает метаданные через `ApiKeyResponse` и не вызывает commit.
+Отзыв передаёт ID ключа и владельца из JWT в репозиторий, который проверяет
+владение в одном UPDATE; сервис явно вызывает commit после успеха.
+Все провайдеры остаются в `core/dependencies.py`.
+`api/internal.py` содержит verify-роутер с `require_internal_service_token`.
+Зависимость сравнивает сервисный токен до создания ApiKeyService и UoW;
+затем `ApiKeyService.verify` проверяет формат, хеш и отзыв через репозиторий.
+Чтение не вызывает commit, ответ содержит только владельца из БД.
+JWT и настройки JWT для внутреннего запроса не используются.
 
 | Каталог или файл | Ответственность |
 | --- | --- |

@@ -56,6 +56,25 @@ class JWTSettings(BaseSettings):
     access_token_ttl_seconds: int = Field(default=900, gt=0)
 
 
+class InternalServiceSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="INTERNAL_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    service_token: SecretStr = Field(min_length=1)
+
+    @field_validator("service_token")
+    @classmethod
+    def validate_service_token(cls, token: SecretStr) -> SecretStr:
+        if any(character.isspace() for character in token.get_secret_value()):
+            raise ValueError("Internal service token must not contain whitespace")
+        return token
+
+
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AUTH_",

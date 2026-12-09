@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Response, status
 
 from core.dependencies import ApiKeyServiceDep, CurrentUserDep
-from schemas.api_keys import CreateApiKeyRequest, CreatedApiKeyResponse
+from schemas.api_keys import ApiKeyResponse, CreateApiKeyRequest, CreatedApiKeyResponse
 from schemas.errors import ErrorResponse
 
 router = APIRouter(
@@ -26,3 +26,12 @@ async def create_api_key(
     created = await service.create(user_id=user.id, request=request)
     response.headers["Cache-Control"] = "no-store"
     return created
+
+
+@router.get("")
+async def get_api_keys(
+    user: CurrentUserDep, service: ApiKeyServiceDep, response: Response
+) -> list[ApiKeyResponse]:
+    keys = await service.get_active(user_id=user.id)
+    response.headers["Cache-Control"] = "no-store"
+    return keys

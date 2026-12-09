@@ -1,7 +1,7 @@
 from uuid import UUID
 
 from db.uow import UnitOfWork
-from schemas.api_keys import CreateApiKeyRequest, CreatedApiKeyResponse
+from schemas.api_keys import ApiKeyResponse, CreateApiKeyRequest, CreatedApiKeyResponse
 from utils.api_keys import generate_api_key, hash_api_key
 
 
@@ -21,3 +21,7 @@ class ApiKeyService:
         )
         await self._uow.commit()
         return response
+
+    async def get_active(self, user_id: UUID) -> list[ApiKeyResponse]:
+        keys = await self._uow.api_keys.get_active_by_user_id(user_id)
+        return [ApiKeyResponse.model_validate(key) for key in keys]

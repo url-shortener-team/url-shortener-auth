@@ -8,7 +8,11 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 Для GitHub OAuth подготовлены конфигурация, профиль DTO, SessionMiddleware
 и стандартная интеграция Authlib. В api/auth.py подключён GET /api/v1/auth/github/login,
 который вызывает authorize_redirect; на этом шаге нет бизнес-операций с БД.
-Локальная авторизация и callback остаются следующими частями задачи.
+Сервис локальной авторизации GitHub реализован в части 5, callback остаётся
+следующей частью задачи. AuthService.login_with_github получает GitHubProfile
+и через открытый UoW атомарно сохраняет пользователя и Refresh Token.
+Репозиторий выполняет UPSERT по github_user_id; имя нового аккаунта задаёт
+сервис как github:<id>. Наш JWT выдаст последующий обычный refresh.
 По решению пользователя от 11.12.2026 временные данные OAuth хранятся
 через `request.session` и Starlette `SessionMiddleware` в подписанной HttpOnly
 cookie, без отдельной таблицы PostgreSQL. Пользователи и Refresh Tokens остаются

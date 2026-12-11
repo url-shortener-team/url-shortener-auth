@@ -56,6 +56,21 @@ class UserRepository:
     async def find_by_id(self, user_id: UUID) -> User | None:
         return await self._session_provider().get(User, user_id)
 
+    async def get_or_create_by_github_user_id(
+        self, *, github_user_id: int, username: str
+    ) -> User:
+        statement = (
+            insert(User)
+            .values(username=username, github_user_id=github_user_id)
+            .on_conflict_do_update(
+                index_elements=[User.github_user_id],
+                set_={"github_user_id": github_user_id},
+            )
+            .returning(User)
+            .execution_options(populate_existing=True)
+        )
+        return (await self._session_provider().scalars(statement)).one()
+
     async def get_by_id(self, user_id: UUID) -> User:
         user = await self.find_by_id(user_id)
         if user is None:

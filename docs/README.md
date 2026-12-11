@@ -46,6 +46,7 @@
 - Отзыв собственного API Key по JWT: пустой 204 и сохранение первой даты отзыва.
 - Внутренняя проверка API Key по сервисному Bearer: только UUID владельца в ответе.
 - Подключены SessionMiddleware и Authlib с PKCE, получением профиля и безопасными ошибками; `/api/v1/auth/github/login` начинает вход, callback ещё не реализован.
+- Подготовлен AuthService.login_with_github: username github:<id>, аккаунт без пароля и атомарное создание Refresh Token через UoW; подключение к callback впереди.
 - Сквозные проверки API Keys: два пользователя, полный цикл ключа и безопасные логи при ошибке PostgreSQL.
 - Настройки PostgreSQL и асинхронные фабрики engine и сессий.
 - ORM-модели пользователей, API Keys и Refresh Tokens в схеме `auth`.

@@ -1,10 +1,13 @@
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from pydantic import SecretStr
+
 from core.config import AuthSettings
 from core.exceptions import AuthenticationError
 from db.uow import UnitOfWork
 from schemas.auth import CredentialsRequest, SessionTokens, UserResponse
+from schemas.github import GitHubProfile
 from utils.passwords import hash_password, verify_password
 from utils.tokens import JWTManager, generate_refresh_token, hash_refresh_token
 
@@ -40,6 +43,14 @@ class AuthService:
             raise AuthenticationError
         return UserResponse.model_validate(user)
 
+    async def login_with_github(self, profile: GitHubProfile) -> SecretStr:
+        user = await self._uow.users.get_or_create_by_github_user_id(
+            github_user_id=profile.id, username=f"github:{profile.id}"
+        )
+        refresh_token = await self._create_refresh_token(user.id)
+        await self._uow.commit()
+        return refresh_token
+
     async def refresh(self, refresh_token: str) -> SessionTokens:
         token = await self._uow.refresh_tokens.find_by_hash_for_update(
             hash_refresh_token(refresh_token)
@@ -59,7 +70,7 @@ class AuthService:
         await self._uow.refresh_tokens.revoke(token.id, revoked_at=datetime.now(UTC))
         await self._uow.commit()
 
-    async def _create_session(self, user_id: UUID) -> SessionTokens:
+    async def _create_refresh_token(self, user_id: UUID) -> SecretStr:
         refresh_token = generate_refresh_token()
         await self._uow.refresh_tokens.create(
             user_id=user_id,
@@ -67,6 +78,10 @@ class AuthService:
             expires_at=datetime.now(UTC)
             + timedelta(seconds=self._settings.refresh_token_ttl_seconds),
         )
+        return SecretStr(refresh_token)
+
+    async def _create_session(self, user_id: UUID) -> SessionTokens:
+        refresh_token = await self._create_refresh_token(user_id)
         access_token = await self._jwt_manager.create_access_token(user_id)
         tokens = SessionTokens(
             access_token=access_token,

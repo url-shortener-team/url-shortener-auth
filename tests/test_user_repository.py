@@ -32,6 +32,10 @@ async def test_users_are_only_available_inside_open_uow(after_exit: bool) -> Non
         ("get_by_username", {"username": "Alice"}),
         ("find_by_github_user_id", {"github_user_id": 123}),
         ("get_by_github_user_id", {"github_user_id": 123}),
+        (
+            "get_or_create_by_github_user_id",
+            {"github_user_id": 123, "username": "github:123"},
+        ),
     ],
 )
 async def test_retained_repository_cannot_be_used_after_exit(

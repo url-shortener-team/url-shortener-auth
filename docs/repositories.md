@@ -19,6 +19,7 @@
 | `get_by_username(username: str)` | `User` или `NotFoundError`, без учёта регистра |
 | `find_by_github_user_id(github_user_id: int)` | `User` или `None` |
 | `get_by_github_user_id(github_user_id: int)` | `User` или `NotFoundError` |
+| `get_or_create_by_github_user_id(*, github_user_id, username)` | Созданный или существующий `User`, без commit |
 
 Поиск username сравнивает `lower(username)` с `lower(параметр)` на стороне
 PostgreSQL, как и уникальный индекс модели. Исходное написание имени
@@ -32,7 +33,17 @@ PostgreSQL INSERT с ON CONFLICT по индексу lower(username) и RETURNIN
 это обеспечивает 409 также при конкурентной регистрации. Обработки
 SQLSTATE нет, ошибки других ограничений распространяются как есть.
 
-`get...` не возвращает `None`. Для отсутствующей записи применяется
+GitHub-вход использует `get_or_create_by_github_user_id`: один INSERT с
+ON CONFLICT (github_user_id) DO UPDATE и RETURNING User. При конфликте
+обновляется только github_user_id тем же значением; UUID, username, пароль
+и дата создания остаются прежними. Это позволяет двум одновременным первым
+входам получить одного владельца, без разбора исключений и SQLSTATE.
+Новый username передаёт сервис, в репозитории он не генерируется.
+При существующей записи PostgreSQL блокирует строку до завершения транзакции;
+даже повторный вход выполняет технический UPDATE. Commit остаётся в сервисе.
+
+`get...` не возвращает `None`. `get_or_create...` создаёт отсутствующую запись;
+для остальных методов получения при отсутствии записи применяется
 существующий `NotFoundError`, у которого уже есть отдельный HTTP-handler
 с ответом 404 и кодом `not_found`. Новых классов исключений не добавлено.
 

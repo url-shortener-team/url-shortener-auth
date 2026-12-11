@@ -112,6 +112,24 @@ Access/Refresh Tokens и приватного ключа в ответе и се
 
 ## Стандартные ошибки
 
+Для GitHub OAuth добавлен `GitHubError` с причиной из `GitHubOAuthError` и
+отдельным `github_error_handler`. Текст внешних ошибок Authlib/HTTP не копируется
+в исключение, ответ или лог. Ответ имеет Cache-Control: no-store.
+
+| Причина | HTTP | Сообщение |
+| --- | --- | --- |
+| `access_denied` | 403 | `GitHub sign-in was cancelled.` |
+| `invalid_state` | 400 | `Invalid or expired GitHub sign-in session. Please start again.` |
+| `authentication_failed` | 400 | `GitHub sign-in failed.` |
+| `provider_unavailable` | 503 | `GitHub is temporarily unavailable. Please try again later.` |
+
+MismatchingStateError преобразуется в invalid_state; отказ обмена кода — в
+authentication_failed; ошибка клиента/провайдера, rate limit, таймаут,
+невалидный JSON/профиль — в provider_unavailable. GitHub API 401 также даёт
+authentication_failed. Логи Authlib ограничены WARNING: DEBUG содержит verifier.
+Публичных OAuth-endpoints пока нет. После подключения callback контролируемые
+ошибки будут передаваться Frontend через oauth_error и 303 по API-контракту.
+
 | HTTP | Код | Сообщение |
 | --- | --- | --- |
 | 400 | `bad_request` | Invalid request. |

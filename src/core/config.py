@@ -90,6 +90,7 @@ class GitHubSettings(BaseSettings):
     frontend_redirect_uri: AnyHttpUrl
     session_secret_key: SecretStr = Field(min_length=32)
     state_ttl_seconds: int = Field(default=600, gt=0)
+    http_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
     cookie_name: str = Field(default="github_oauth", pattern=r"^[A-Za-z0-9_-]+$")
     cookie_path: str = Field(
         default="/api/v1/auth/github", pattern=r"^/[A-Za-z0-9/_-]*$"

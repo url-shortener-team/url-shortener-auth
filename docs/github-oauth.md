@@ -1,162 +1,138 @@
-# GitHub OAuth — план реализации
+# GitHub OAuth
 
-Статус на **11.12.2026**: часть 1 закоммичена пользователем (`7b58b5f`),
-часть 2 подготовлена для проверки.
-Добавлены `GitHubSettings`, `get_github_settings`/`GitHubSettingsDep`, DTO
-`OAuthSessionData`, `GitHubProfile` и enum `GitHubOAuthError`. Конфигурация
-описана в [настройках](configuration.md#настройки-github-oauth), формат возврата
-на Frontend — в [API-контракте](api-contract.md#контракт-github-oauth).
-SessionMiddleware подключён в фабрике, подготовлены генерация PKCE и функции
-хранения/проверки попытки входа. Endpoints и GitHub HTTP-клиент пока
-не реализованы: выполнить реальный GitHub-вход ещё нельзя.
+Статус на **11.12.2026**: части 1 и 2 закоммичены пользователем
+(`7b58b5f`, `4ffb488`), часть 3 подготовлена для проверки. По уточнению
+пользователя OAuth реализуется стандартной интеграцией **Authlib** со Starlette.
+Публичные `/github/login` и `/github/callback` пока не подключены;
+вход в локальный аккаунт через GitHub ещё недоступен.
 После каждого этапа разработка останавливается для проверки пользователя;
 коммиты делает пользователь.
 
-## Хранение временных данных
+## Что реализовано
 
-Используется `request.session` со стандартным Starlette `SessionMiddleware`.
-В отдельной OAuth-секции находятся случайный `state`, `code_verifier` и
-абсолютный `expires_at`. Middleware хранит данные в подписанной HttpOnly
-cookie браузера. Подпись защищает целостность, но не шифрует содержимое;
-токены системы и GitHub client secret в session не помещаются.
+- `get_github_oauth` и `GitHubOAuthDep` в
+  [core/dependencies.py](../src/core/dependencies.py) создают стандартный
+  `OAuth`, регистрируют GitHub и возвращают `StarletteOAuth2App`.
+  Свои OAuth-клиенты, подклассы session-интеграции и криптографические
+  функции не создаются. Authlib самостоятельно открывает и закрывает
+  асинхронные HTTP-клиенты для запросов.
+- Настроены GitHub authorize/token endpoints и API base URL, PKCE S256,
+  `client_secret_post`, grant `authorization_code`, отсутствие дополнительных
+  scopes, таймаут по умолчанию 5 секунд, запрет HTTP-редиректов и `trust_env=false`.
+  Это таймаут операций транспорта, не общий дедлайн всего входа.
+- `authorize_redirect(request, redirect_uri)` создаёт state и PKCE,
+  сохраняет временные данные в `request.session`, возвращает 302.
+  `authorize_access_token(request)` восстанавливает данные, проверяет state
+  и обменивает code вместе с verifier. Этот протокол целиком выполняет Authlib.
+- [get_github_profile](../src/core/dependencies.py) и `GitHubProfileDep` вызывают
+  `authorize_access_token`, затем Authlib `userinfo(token=token)` с
+  `userinfo_endpoint=https://api.github.com/user`.
+  Ответ проверяется через `GitHubProfile`: строгий положительный BIGINT ID
+  и login; лишние поля отбрасываются. Наружу возвращается только DTO профиля.
+  Ручки получают готовый GitHubProfile с id/login через зависимость;
+  отдельного api/github_oauth.py или собственного клиента нет.
+  Токен GitHub остаётся локальной переменной, не записывается в БД, cookie,
+  app.state или объект провайдера и не передаётся Frontend.
+- Ошибки Authlib/сети/ответа преобразуются в один `GitHubError` с безопасным
+  enum-кодом. Для него зарегистрирован отдельный handler с английскими
+  сообщениями и no-store. Подробности — в [ошибках](errors.md).
+  В будущем callback использует этот код для 303 на Frontend;
+  такой маршрут пока не добавлен.
+- Диагностические логи Authlib ограничены WARNING, поскольку её DEBUG
+  содержит PKCE verifier. Коды, токены и ответы провайдера не логируются
+  нашим адаптером; контекст внешних исключений не передаётся наружу.
 
-Для cookie используются отдельное имя, `SameSite=Lax`, ограниченный срок,
-host-only область и Secure для HTTPS. Постоянный случайный ключ подписи
-передаётся через окружение и должен совпадать между перезапусками и репликами.
-Поэтому перезапуск Auth не уничтожает начатую попытку входа. Абсолютный срок
-проверяется отдельно, чтобы перезапись cookie не продлевала саму попытку.
+Добавлены Authlib 1.9.11 и её зависимость joserfc 1.8.0. HTTPX2 2.18.0
+перенесён из dev в рабочие зависимости: это транспорт Authlib и инструмент
+HTTP-тестов, а не отдельная ручная реализация OAuth. Для строгого mypy
+добавлены types-authlib; строгая проверка сохранена без type-ignore.
 
-Отдельная PostgreSQL-таблица, миграция, репозиторий OAuth, Redis, хранение
-в памяти процесса и дополнительный маркер браузера исключены из плана.
-Для локального пользователя и наших Refresh Tokens используется существующий
-PostgreSQL через открытый UoW. Новые контейнеры не добавляются.
+Ранее написанные `utils/oauth.py`, `api/oauth_session.py`, `OAuthSessionData`
+и тесты собственной реализации удалены. Применение SessionMiddleware из
+части 2 сохраняется, его поведение проверяется с настоящими вызовами Authlib.
 
-`request.session` используется только HTTP-слоем. Ручки и зависимости передают
-DTO сервису; FastAPI Request не передаётся в бизнес-логику. Все определения
-зависимостей и алиасы находятся в `core/dependencies.py`.
+## Временная session и срок
 
-## Реализованные функции части 2
+Стандартный Starlette SessionMiddleware хранит подписанную HttpOnly cookie.
+Подпись защищает целостность, но не шифрует содержимое. Authlib хранит данные
+под ключом `_state_github_<state>`; отдельный формат `github_oauth` и свой
+`expires_at` больше не используются. Новый вход заменяет предыдущий state
+провайдера в session. При обмене Authlib удаляет использованную запись;
+пустая session приводит к удалению cookie в HTTP-ответе.
 
-- [utils/oauth.py](../src/utils/oauth.py): `create_oauth_session(ttl_seconds)`
-  создаёт независимые state/verifier из 32 случайных байт каждый (по 43
-  URL-safe символа), абсолютный срок от текущего UTC-времени и возвращает DTO.
-  `create_pkce_challenge` вычисляет S256 без base64-padding.
-  `is_oauth_session_valid` сравнивает ASCII-state через `compare_digest`
-  и проверяет `expires_at > now`; в точности на границе срока попытка истекла.
-- [api/oauth_session.py](../src/api/oauth_session.py): `save_oauth_session`
-  явно извлекает state/verifier из SecretStr и записывает JSON-совместимые
-  значения в `request.session["github_oauth"]`. Обычная сериализация DTO
-  маскирует секреты и для записи cookie не применяется.
-- `consume_oauth_session(request, state)` сначала извлекает и удаляет секцию,
-  затем валидирует DTO, совпадение state и срок. При ошибке возвращает `None`,
-  без текстов валидации и логирования значений. Остальные разделы session
-  сохраняются. Если удалена последняя секция из валидной cookie, middleware
-  удаляет её в ответе; непустая session сохраняется без OAuth-секции.
-  Cookie с неверной или истёкшей подписью игнорируется, её данные не используются.
-  Отсутствующие данные и неверный state также завершают
-  текущую попытку, поэтому для повторного входа потребуется начать новую.
-- `create_app` обязательно получает GitHubSettings и настраивает стандартный
-  SessionMiddleware. Ключ подписи маскируется также в repr конфигурации
-  middleware. Пустая session не создаёт cookie. Имена OAuth и Refresh cookie
-  должны отличаться. CORS остаётся внешней обёрткой приложения.
+Cookie по умолчанию называется `github_oauth`, Path — `/api/v1/auth/github`,
+SameSite=Lax, HttpOnly, host-only, Secure включён для HTTPS. Для локального
+HTTP используется GITHUB_COOKIE_SECURE=false. OAuth-cookie и Refresh cookie
+должны иметь разные имена. Стабильный GITHUB_SESSION_SECRET_KEY задаётся через
+окружение и сохраняется между перезапусками и репликами.
 
-Добавлена рабочая зависимость `itsdangerous==2.2.0` в lock-файле: она нужна
-стандартному SessionMiddleware для подписи cookie. Само приложение по-прежнему
-запускается из исходников без установки собственного пакета.
+Срок ограничивается серверной проверкой возраста подписи cookie:
+SessionMiddleware max_age = GITHUB_STATE_TTL_SECONDS (по умолчанию 600).
+Authlib framework.expires_in настроен на тот же срок. Чтение state в Authlib
+само по себе не проверяет сохранённый exp, поэтому отдельную OAuth-cookie
+не следует перезаписывать ради продления существующей попытки или хранения
+посторонних данных. Предусмотрены только создание новой попытки и её
+завершение; собственная реализация проверки срока удалена по решению
+использовать стандартную библиотечную интеграцию.
 
-Для запуска теперь обязательны настройки из `.env.example`, включая
-GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, оба URL и GITHUB_SESSION_SECRET_KEY.
-Тестовая конфигурация устанавливается в pytest до импорта приложения;
-секреты GitHub в CI для этих тестов не нужны. Реальный OAuth-клиент ещё
-не вызывается.
+Никакие OAuth-таблицы, миграции, репозитории, Redis или хранилище в памяти
+процесса не добавлены. Доступ к request.session остаётся в HTTP-слое;
+бизнес-сервисы получат GitHubProfile и открытый UoW, а не FastAPI Request.
+Пользователи и наши Refresh Tokens сохраняются в существующем PostgreSQL.
 
 ## Ограничение одноразовости
 
-Подготовленная функция для callback извлекает и удаляет OAuth-секцию session,
-проверяет наличие данных, совпадение `state` и срок действия. Обмен кода
-с PKCE S256 будет подключён при реализации GitHub-клиента и callback.
-В обычном браузерном потоке после ответа данные попытки исчезают из cookie.
-Однако клиент может повторно отправить старую копию подписанной cookie,
-в том числе параллельно: сервер не хранит факт использования `state`.
-Нельзя обещать атомарную одноразовость state или тестировать её как гарантию
-выбранной реализации. Повторный обмен одного authorization code отклоняется
-на стороне GitHub; это отдельная гарантия от одноразовости state.
-
-Выбор cookie-session уточняет исходное требование ТЗ об одноразовом state
-и заменяет предложенное ранее серверное хранение OAuth-попыток. Проверка
-привязки к браузеру, срока действия и PKCE сохраняется.
+После обычного завершения запись отсутствует в обновлённой cookie и повтор
+callback с текущей cookie отклоняется. Сохранённую старую копию подписанной
+cookie можно отправить повторно до истечения срока: сервер не хранит факт
+использования state. Authlib не меняет это свойство выбранной cookie-схемы.
+GitHub должен отклонять повторный обмен одного authorization code;
+в HTTP-тесте ограничения replay провайдер подменён и не проверяет одноразовость.
+Строгая атомарная одноразовость state не заявляется.
 
 ## Этапы
 
-1. **Контракт и настройки — закоммичено.** Настройки OAuth App, backend callback и Frontend,
-   SecretStr для client secret и ключа подписи cookie, срок и параметры cookie;
-   DTO, зависимости, `.env.example` и передача параметров в Compose подготовлены.
-   Endpoints остаются частями 4 и 6.
-2. **SessionMiddleware и PKCE — готово для проверки.** Подключение middleware, отдельной cookie и
-   OAuth-секции, генерация state/verifier и S256 challenge, проверка абсолютного
-   срока и извлечение/удаление данных. Проверки подписи, привязки к браузеру,
-   отсутствующей session и сохранения между запросами/перезапусками.
-3. **GitHub-клиент.** Асинхронный обмен кода с PKCE и получение GET /user,
-   проверка числового ID и login, таймауты и ошибки. Права email/repo
-   не запрашиваются; GitHub-токен используется только для получения профиля,
-   не сохраняется и не передаётся Frontend. Внешний HTTP подменяется в тестах.
-4. **GET /api/v1/auth/github/login.** Создание попытки, сохранение в session
-   и 302 на GitHub с state и PKCE. Новый вход заменяет текущую попытку
-   в этом браузере; две одновременно открытые формы входа не обещаются.
-5. **Пользователь и локальная сессия.** Повторный вход по числовому GitHub ID,
-   первый аккаунт без пароля и свободный username с уникальностью без учёта
-   регистра. Конкурентное создание не даёт дубликатов.
-   Совпадение username/email не объединяет аккаунты. Общий механизм сохранения
-   Refresh Token переиспользуется; новый пользователь и токен сохраняются
-   одной транзакцией с явным commit. SQL остаётся в репозиториях через UoW.
-6. **GET /api/v1/auth/github/callback.** Проверка session/state/срока и отмены,
-   обмен кода и профиль, поиск/создание пользователя и сессии, наша Refresh
-   cookie и 303 на фиксированный Frontend. Затем Frontend получает Access
-   Token через существующий refresh с обычной ротацией. Внешний HTTP выполняется
-   без удержания транзакции БД. Ошибки не создают сессию. Локальные токены
-   не попадают в URL; чувствительные параметры исключаются из access logs,
-   ответы callback используют no-store и no-referrer. Для новых кастомных
-   исключений обязательны собственные handlers с английскими сообщениями.
-7. **Итоговая проверка.** Первый/повторный вход, конфликт username,
-   конкурентное создание пользователя, неверный/отсутствующий/истёкший state,
-   cookie другого браузера, подмена подписи, обычный повтор callback после
-   удаления session, отмена, таймауты и ошибочные ответы GitHub. Проверяются
-   rollback, отсутствие секретов в логах, отсутствие OAuth-таблицы и сохранение
-   session при перезапуске с тем же ключом. Отдельно описывается ограничение
-   повторного отправления старой cookie; строгая одноразовость не заявляется.
-   Финальная инструкция проверки с настоящим GitHub OAuth App.
+1. **Контракт и настройки — закоммичено.** GitHubSettings, адреса Auth/Frontend,
+   client secret и постоянный ключ подписи cookie, `.env.example`, Compose и docs.
+2. **SessionMiddleware — закоммичено; ручная OAuth-часть заменена Authlib.**
+   Cookie и обязательная конфигурация сохраняются; ручные state/PKCE helpers удалены.
+3. **Authlib — готово для проверки.** Стандартный провайдер и GitHubOAuthDep,
+   получение/валидация профиля, таймауты, безопасные ошибки и тесты с MockTransport.
+4. **GET /api/v1/auth/github/login.** Подключить реальную ручку к
+   `authorize_redirect` с фиксированным redirect_uri из настроек.
+5. **Локальный пользователь и сессия.** Повторный вход по числовому GitHub ID,
+   первый аккаунт без пароля, свободный username без учёта регистра,
+   конкурентное создание и сохранение пользователя/Refresh Token через UoW
+   одной транзакцией. Совпадение username/email не объединяет аккаунты.
+6. **GET /api/v1/auth/github/callback.** Подключить получение профиля,
+   локального пользователя и сессию, обработку параметров/отмены,
+   Refresh cookie и 303 на фиксированный Frontend URL. Успех — без токенов
+   в URL; ошибки — безопасный oauth_error. Проверить завершение попытки
+   при отмене и пограничных ошибках. Закрыть утечку code/state в access logs,
+   добавить no-store/no-referrer. Frontend получает JWT через обычный refresh.
+7. **Итоговая проверка.** Первый/повторный вход, конфликты, ошибки и отмена,
+   конкуренция, rollback, отсутствие секретов, сквозной HTTP/PostgreSQL-набор
+   и инструкция проверки с настоящим OAuth App.
 
-Каждый этап включает соответствующие тесты и обновления `docs/` в том же
-изменении. Автоматическая очистка, backup/restore, Google OAuth и объединение
-аккаунтов не входят в задачу.
+Каждый этап включает тесты и документацию. Очистка старых записей,
+backup/restore, Google OAuth и объединение аккаунтов в задачу не входят.
 
-## Параметры контракта части 1
+## Подготовка окружения
 
-- Срок попытки по умолчанию **10 минут**, меняется через `GITHUB_STATE_TTL_SECONDS`.
-- Один фиксированный `GITHUB_FRONTEND_REDIRECT_URI`: при успехе без query,
-  при контролируемой ошибке с `oauth_error`. Фактический домен ещё не выбран;
-  localhost из шаблона — пример для разработки.
-- Cookie по умолчанию `github_oauth`, путь `/api/v1/auth/github`, host-only,
-  HttpOnly, `SameSite=Lax`; Secure включён по умолчанию, отключается для
-  локального HTTP. Ключ подписи задаётся через `GITHUB_SESSION_SECRET_KEY`.
+Все обязательные GITHUB_* из [.env.example](../.env.example) должны быть
+заданы до импорта main:app; инструкция — в [конфигурации](configuration.md#настройки-github-oauth).
+Срок попытки по умолчанию 10 минут, timeout HTTP — 5 секунд. Frontend URL
+фиксирован, без исходных query/fragment; фактический домен ещё не выбран.
 
-## Подготовка GitHub OAuth App
+В GitHub откройте Settings → Developer settings → OAuth Apps → New OAuth App.
+Укажите Homepage URL Frontend и Authorization callback URL Auth из
+GITHUB_REDIRECT_URI, например http://localhost:8000/api/v1/auth/github/callback.
+Перенесите Client ID и client secret в окружение Auth Service. Сгенерируйте
+постоянный ключ подписи по инструкции конфигурации. Для HTTP-примеров
+не смешивайте localhost и 127.0.0.1: это разные cookie-hosts. Для последующего
+refresh адрес Frontend должен быть в AUTH_ALLOWED_ORIGINS.
+Реальные OAuth-endpoints пока не подключены.
 
-1. В GitHub откройте Settings → Developer settings → OAuth Apps → New OAuth App.
-2. Укажите название и Homepage URL Frontend. В Authorization callback URL
-   задайте адрес Auth из `GITHUB_REDIRECT_URI`, например
-   `http://localhost:8000/api/v1/auth/github/callback` для локального запуска.
-3. После регистрации перенесите Client ID и client secret в окружение
-   Auth Service. Секрет не передаётся Frontend и не добавляется в Git.
-4. Задайте отдельно `GITHUB_FRONTEND_REDIRECT_URI` и постоянный случайный
-   ключ OAuth-cookie по [инструкции конфигурации](configuration.md#настройки-github-oauth).
-
-Регистрация описана в [документации GitHub](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app).
-Сейчас подготовка конфигурации ещё не позволяет выполнить вход:
-endpoints будут добавлены в следующих этапах. Права email/repo и device
-flow задаче не требуются. Для HTTP-примеров не смешивайте `localhost` и
-`127.0.0.1`: это разные cookie-hosts. Для последующего refresh адрес Frontend
-должен быть в `AUTH_ALLOWED_ORIGINS`.
-
-Механизм cookie-session описан в [Starlette SessionMiddleware](https://starlette.dev/middleware/#sessionmiddleware).
-Authorization Code Flow и PKCE — в [документации GitHub](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps/).
+Источники: [Authlib Starlette](https://docs.authlib.org/en/stable/oauth2/client/web/starlette.html),
+[Authlib Web Clients](https://docs.authlib.org/en/stable/oauth2/client/web/index.html),
+[GitHub OAuth](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps/).

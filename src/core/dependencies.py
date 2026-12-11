@@ -1,10 +1,14 @@
+import logging
 from collections.abc import AsyncIterator
 from functools import lru_cache
 from secrets import compare_digest
 from typing import Annotated
 
+from authlib.integrations.base_client import MismatchingStateError, OAuthError
+from authlib.integrations.starlette_client import OAuth, StarletteOAuth2App
 from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from httpx2 import HTTPStatusError, RequestError
 
 from core.config import (
     AuthSettings,
@@ -13,10 +17,11 @@ from core.config import (
     InternalServiceSettings,
     JWTSettings,
 )
-from core.exceptions import AuthenticationError, CSRFError
+from core.exceptions import AuthenticationError, CSRFError, GitHubError
 from db.session import create_engine, create_session_factory
 from db.uow import UnitOfWork
 from schemas.auth import AccessTokenClaims, UserResponse
+from schemas.github import GitHubOAuthError, GitHubProfile
 from services.api_keys import ApiKeyService
 from services.auth import AuthService
 from services.health import HealthService
@@ -37,6 +42,72 @@ def get_github_settings() -> GitHubSettings:
 
 
 GitHubSettingsDep = Annotated[GitHubSettings, Depends(get_github_settings)]
+
+
+def get_github_oauth(settings: GitHubSettingsDep) -> StarletteOAuth2App:
+    logging.getLogger("authlib").setLevel(logging.WARNING)
+    oauth = OAuth()
+    github = oauth.register(
+        "github",
+        client_cls=StarletteOAuth2App,
+        client_id=settings.client_id,
+        client_secret=settings.client_secret.get_secret_value(),
+        authorize_url="https://github.com/login/oauth/authorize",
+        access_token_url="https://github.com/login/oauth/access_token",
+        api_base_url="https://api.github.com/",
+        userinfo_endpoint="https://api.github.com/user",
+        client_kwargs={
+            "code_challenge_method": "S256",
+            "token_endpoint_auth_method": "client_secret_post",
+            "scope": "",
+            "grant_type": "authorization_code",
+            "timeout": settings.http_timeout_seconds,
+            "follow_redirects": False,
+            "trust_env": False,
+        },
+    )
+    github.framework.expires_in = settings.state_ttl_seconds
+    return github
+
+
+GitHubOAuthDep = Annotated[StarletteOAuth2App, Depends(get_github_oauth)]
+
+
+async def get_github_profile(request: Request, client: GitHubOAuthDep) -> GitHubProfile:
+    try:
+        token = await client.authorize_access_token(request)
+        if not isinstance(token.get("access_token"), str) or not token["access_token"]:
+            raise GitHubError(reason=GitHubOAuthError.PROVIDER_UNAVAILABLE)
+        profile = await client.userinfo(token=token)
+        return GitHubProfile.model_validate(profile)
+    except MismatchingStateError:
+        raise GitHubError(reason=GitHubOAuthError.INVALID_STATE) from None
+    except OAuthError as error:
+        if error.error == "access_denied":
+            reason = GitHubOAuthError.ACCESS_DENIED
+        elif error.error in {
+            "invalid_client",
+            "incorrect_client_credentials",
+            "redirect_uri_mismatch",
+            "server_error",
+            "temporarily_unavailable",
+        }:
+            reason = GitHubOAuthError.PROVIDER_UNAVAILABLE
+        else:
+            reason = GitHubOAuthError.AUTHENTICATION_FAILED
+        raise GitHubError(reason=reason) from None
+    except HTTPStatusError as error:
+        reason = (
+            GitHubOAuthError.AUTHENTICATION_FAILED
+            if error.response.status_code == 401
+            else GitHubOAuthError.PROVIDER_UNAVAILABLE
+        )
+        raise GitHubError(reason=reason) from None
+    except RequestError, ValueError, TypeError:
+        raise GitHubError(reason=GitHubOAuthError.PROVIDER_UNAVAILABLE) from None
+
+
+GitHubProfileDep = Annotated[GitHubProfile, Depends(get_github_profile)]
 
 
 @lru_cache

@@ -160,11 +160,11 @@ API Keys не заменяют JWT для управления ключами и
   Локальные токены не передаются в URL.
 - По решению пользователя от 11.12.2026 временные OAuth-данные будут храниться
   через `request.session` в отдельной подписанной HttpOnly cookie, без новой
-  таблицы PostgreSQL. Callback проверяет ожидаемый `state` и абсолютный срок,
+  таблицы PostgreSQL. Authlib проверяет ожидаемый `state`, middleware — возраст подписи cookie,
   удаляет OAuth-данные из session и использует PKCE S256. Удаление cookie
   не гарантирует отклонение ранее скопированной cookie; серверного учёта
-  использования `state` не будет. Middleware и функции session подключены,
-  маршруты пока не реализованы;
+  использования `state` не будет. SessionMiddleware и Authlib подключены,
+  маршруты пока не реализованы; с части 3 state/PKCE и обмен кода выполняет Authlib;
   этапы и ограничения — в [плане](github-oauth.md).
 - Первый GitHub-вход создаёт локального пользователя, повторный находит его
   по числовому GitHub ID. Отмена или ошибка не создаёт сессию.
@@ -172,8 +172,8 @@ API Keys не заменяют JWT для управления ключами и
 ## Контракт GitHub OAuth
 
 Статус: конфигурация и внутренние DTO добавлены в части 1 задачи #8;
-SessionMiddleware и функции session/PKCE — в части 2. Оба OAuth-endpoint
-и клиент GitHub пока **не реализованы**. Описанный ниже HTTP-поток — контракт
+SessionMiddleware — в части 2, стандартный OAuth-клиент Authlib и получение
+профиля — в части 3. Оба OAuth-endpoint пока **не реализованы**. HTTP-поток — контракт
 предстоящих частей, а не доступные маршруты.
 
 - `GET /api/v1/auth/github/login` — переход браузера, без JSON-тела и JWT;
@@ -207,22 +207,23 @@ SessionMiddleware и функции session/PKCE — в части 2. Оба OAu
 | `authentication_failed` | При корректной session отсутствует допустимый code, параметры противоречат друг другу либо GitHub отклонил обмен кода |
 | `provider_unavailable` | Таймаут, недоступность, rate limit или некорректный ответ GitHub |
 
-Frontend отображает собственный текст по коду. Enum не является исключением;
-новые классы кастомных исключений/handlers на этом этапе не добавляются.
+Frontend отображает собственный текст по коду. С части 3 адаптер использует
+GitHubError с enum-причиной и отдельным JSON-handler. При подключении callback
+он будет преобразовывать контролируемые ошибки в описанные выше 303;
+публичного callback пока нет. Подробности — в [ошибках](errors.md).
 
 Внутренние DTO в [schemas/github.py](../src/schemas/github.py):
 
 | DTO | Данные и назначение |
 | --- | --- |
-| `OAuthSessionData` | `state: SecretStr` (1–128), `code_verifier: SecretStr` (43–128 unreserved ASCII), `expires_at: aware datetime`; дополнительные поля запрещены |
 | `GitHubProfile` | `id`: положительный строгий integer до `2^63−1`, `login`: строка 1–64; остальные поля ответа GitHub игнорируются и не сохраняются в DTO |
 
-Это не публичные JSON-ответы. Session DTO маскирует state/verifier в repr и
-обычной JSON-сериализации: запись в `request.session` явно извлекает секреты.
-Сам DTO не проверяет текущий момент — это делает `is_oauth_session_valid`;
-`consume_oauth_session` удаляет попытку и возвращает `None` при отсутствии,
-повреждении, несовпадении state или истечении. Публичная обработка этого
-результата будет подключена в callback. Ограничения cookie-replay описаны в
+GitHubProfile используется внутри Auth Service, не является публичным ответом.
+Ручка получает id/login через GitHubProfileDep (get_github_profile) из
+core/dependencies.py; провайдер вызывает стандартный Authlib userinfo.
+OAuthSessionData и ручные helpers удалены в части 3: формат session, state,
+PKCE и обмен кода принадлежат Authlib; срок ограничивается подписью cookie.
+Ограничения cookie-replay описаны в
 [плане GitHub OAuth](github-oauth.md#ограничение-одноразовости).
 
 ## Контракт с Link Service

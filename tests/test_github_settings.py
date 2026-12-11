@@ -51,6 +51,7 @@ def test_required_oauth_settings_have_no_fallback(
 def test_oauth_defaults_and_secret_masking(github_config: dict[str, str]) -> None:
     settings = GitHubSettings(_env_file=None, **github_config)
     assert settings.state_ttl_seconds == 600
+    assert settings.http_timeout_seconds == 5.0
     assert settings.cookie_name == "github_oauth"
     assert settings.cookie_path == "/api/v1/auth/github"
     assert settings.cookie_secure is True
@@ -71,6 +72,10 @@ def test_oauth_defaults_and_secret_masking(github_config: dict[str, str]) -> Non
         {"session_secret_key": " " * 32},
         {"state_ttl_seconds": 0},
         {"state_ttl_seconds": -1},
+        {"http_timeout_seconds": 0},
+        {"http_timeout_seconds": -1},
+        {"http_timeout_seconds": float("inf")},
+        {"http_timeout_seconds": float("nan")},
         {"cookie_name": ""},
         {"cookie_name": "session; other=value"},
         {"cookie_path": "github"},

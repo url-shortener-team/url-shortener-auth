@@ -45,6 +45,7 @@ def pytest_configure(config: pytest.Config) -> None:
         "GITHUB_FRONTEND_REDIRECT_URI": "https://app.example.test/auth/callback",
         "GITHUB_SESSION_SECRET_KEY": "example-session-signing-key-for-tests-only",
         "GITHUB_STATE_TTL_SECONDS": "600",
+        "GITHUB_HTTP_TIMEOUT_SECONDS": "5",
         "GITHUB_COOKIE_NAME": "github_oauth",
         "GITHUB_COOKIE_PATH": "/api/v1/auth/github",
         "GITHUB_COOKIE_SECURE": "true",

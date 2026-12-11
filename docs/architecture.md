@@ -5,8 +5,8 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 [API-контракте](api-contract.md); реализованы каркас, PostgreSQL и парольный
 жизненный цикл сессии. Для API Keys реализованы DTO, настройки, генерация
 и создание/список/отзыв ключей по JWT, внутренняя проверка по сервисному токену.
-Для GitHub OAuth подготовлены конфигурация, DTO, SessionMiddleware и PKCE;
-HTTP-клиент и endpoints остаются следующими частями задачи.
+Для GitHub OAuth подготовлены конфигурация, профиль DTO, SessionMiddleware
+и стандартная интеграция Authlib; endpoints остаются следующими частями задачи.
 По решению пользователя от 11.12.2026 временные данные OAuth хранятся
 через `request.session` и Starlette `SessionMiddleware` в подписанной HttpOnly
 cookie, без отдельной таблицы PostgreSQL. Пользователи и Refresh Tokens остаются
@@ -16,9 +16,13 @@ cookie, без отдельной таблицы PostgreSQL. Пользоват�
 В части 1 задачи #8 подготовлены `GitHubSettings`, кешируемый провайдер и
 `GitHubSettingsDep` в `core/dependencies.py`, внутренние DTO в `schemas/github.py`.
 С части 2 настройки обязательно запрашиваются фабрикой приложения для
-SessionMiddleware. `utils/oauth.py` генерирует state/verifier и S256 challenge,
-проверяет state и абсолютный срок; `api/oauth_session.py` сохраняет/удаляет
-OAuth-секцию request.session и передаёт DTO без доступа к БД.
+SessionMiddleware. По последнему решению пользователя OAuth выполняет Authlib:
+get_github_oauth/GitHubOAuthDep регистрируют StarletteOAuth2App с PKCE S256.
+Провайдер get_github_profile и алиас GitHubProfileDep в core/dependencies.py
+получают профиль через библиотечные authorize_access_token/userinfo
+и возвращают GitHubProfile с id/login, не обращаясь к БД.
+Бизнес-сервисам будет передаваться DTO, а не Request. Ручные state/PKCE helpers
+и OAuthSessionData удалены; своих OAuth-клиентов и подклассов Authlib нет.
 
 ## Структура исходников
 

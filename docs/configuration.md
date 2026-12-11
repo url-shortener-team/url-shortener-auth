@@ -56,7 +56,8 @@ OAuth-endpoints ещё не подключены.
 | `GITHUB_REDIRECT_URI` | Обязательна | Полный HTTP(S) URL callback Auth, обычно `/api/v1/auth/github/callback` |
 | `GITHUB_FRONTEND_REDIRECT_URI` | Обязательна | Один полный HTTP(S) URL страницы завершения на Frontend |
 | `GITHUB_SESSION_SECRET_KEY` | Обязательна | `SecretStr`, минимум 32 символа без пробелов; постоянный случайный ключ подписи OAuth-cookie |
-| `GITHUB_STATE_TTL_SECONDS` | `600` | Положительное целое, абсолютный срок попытки OAuth — по умолчанию 10 минут |
+| `GITHUB_STATE_TTL_SECONDS` | `600` | Положительное целое, max_age подписи OAuth-cookie и expires_in Authlib — по умолчанию 10 минут |
+| `GITHUB_HTTP_TIMEOUT_SECONDS` | `5.0` | Конечное положительное число; таймаут сетевых операций Authlib |
 | `GITHUB_COOKIE_NAME` | `github_oauth` | Непустое имя из латинских букв, цифр, `_`, `-`; отдельная от Refresh cookie |
 | `GITHUB_COOKIE_PATH` | `/api/v1/auth/github` | Путь с ведущим `/`, без управляющих символов; должен охватывать login и callback |
 | `GITHUB_COOKIE_SECURE` | `true` | Для локального HTTP в `.env.example` задано `false`; для HTTPS требуется `true` |
@@ -79,12 +80,25 @@ uv run --locked python -c 'import secrets; print(secrets.token_urlsafe(32))'
 
 Middleware подключён с `SameSite=Lax` и HttpOnly, без Domain (host-only).
 Он устанавливает cookie при изменении `request.session`; существующие
-бизнес-endpoints не записывают туда данные. Секция `github_oauth` содержит
-state, PKCE verifier и абсолютный срок, а не авторизацию пользователя.
+бизнес-endpoints не записывают туда данные. С части 3 state и PKCE verifier
+сохраняет Authlib в собственном формате `_state_github_<state>`.
 OAuth-cookie и Refresh cookie должны иметь разные имена: одинаковое имя
 останавливает создание приложения. Для OAuth-session не создаются
 PostgreSQL-таблица или миграция. При отсутствии OAuth-данных middleware
 не создаёт пустую cookie; стандартный `/health` её не устанавливает.
+Возраст подписи cookie проверяется с max_age=GITHUB_STATE_TTL_SECONDS;
+Authlib framework.expires_in настроен на тот же срок. Чтение exp в Authlib
+не заменяет проверку возраста cookie, поэтому существующую OAuth-попытку
+не продлевают перезаписью cookie и посторонними данными session.
+Ручная проверка expires_at удалена вместе с собственной реализацией PKCE.
+
+GitHubOAuthDep и get_github_oauth находятся в core/dependencies.py.
+Они регистрируют стандартный StarletteOAuth2App через OAuth.register:
+S256, client_secret_post, authorization_code, без дополнительных scopes.
+Redirects выключены, trust_env=false; открытие/закрытие HTTP-клиентов
+выполняет Authlib. Её логи ограничены WARNING, чтобы DEBUG не раскрывал verifier.
+GitHubProfileDep/get_github_profile там же получают id/login стандартными
+authorize_access_token и userinfo; userinfo_endpoint настроен на GitHub /user.
 Детали, контракт Frontend и ограничения — в [GitHub OAuth](github-oauth.md).
 
 ## Параметры Compose

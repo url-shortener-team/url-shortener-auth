@@ -1,10 +1,13 @@
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import RedirectResponse
 
 from api.cookies import delete_refresh_cookie, set_refresh_cookie
 from core.dependencies import (
     AuthServiceDep,
     AuthSettingsDep,
     CurrentUserDep,
+    GitHubOAuthDep,
+    GitHubSettingsDep,
     RefreshTokenDep,
     require_csrf,
 )
@@ -22,6 +25,20 @@ router = APIRouter(
         }
     },
 )
+
+
+@router.get(
+    "/github/login",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    description="Starts GitHub sign-in using PKCE S256 and a temporary HttpOnly cookie.",
+)
+async def github_login(
+    request: Request, client: GitHubOAuthDep, settings: GitHubSettingsDep
+) -> RedirectResponse:
+    response = await client.authorize_redirect(request, str(settings.redirect_uri))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @router.post(

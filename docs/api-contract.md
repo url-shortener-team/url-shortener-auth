@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, управление и внутренняя проверка API Keys, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, начало GitHub-входа, управление и внутренняя проверка API Keys, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -13,10 +13,11 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 `GET /api/v1/api-keys` возвращает метаданные действующих ключей владельца.
 `DELETE /api/v1/api-keys/{id}` отзывает собственный ключ по JWT.
 `POST /internal/api-keys/verify` проверяет API Key по сервисному Bearer-токену.
-Остальные бизнес-endpoints таблицы остаются планом.
+`GET /api/v1/auth/github/login` начинает OAuth через редирект на GitHub.
+Callback и завершение GitHub-входа остаются планом.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; GitHub OAuth ниже описывает планируемый
-контракт. Подробности — в [регистрации](registration.md)
+с Frontend/Link Service ещё впереди; GitHub OAuth ниже разделяет подключённое
+начало входа и контракт будущего callback. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
@@ -109,7 +110,7 @@ JSON-ответ должен передавать токен клиенту.
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | Реализован |
 | `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | Реализован |
 | `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | Реализован |
-| `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | План |
+| `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | Реализован |
 | `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
 
 API Keys не заменяют JWT для управления ключами и вызова `/auth/me`:
@@ -173,12 +174,17 @@ API Keys не заменяют JWT для управления ключами и
 
 Статус: конфигурация и внутренние DTO добавлены в части 1 задачи #8;
 SessionMiddleware — в части 2, стандартный OAuth-клиент Authlib и получение
-профиля — в части 3. Оба OAuth-endpoint пока **не реализованы**. HTTP-поток — контракт
-предстоящих частей, а не доступные маршруты.
+профиля — в части 3. В части 4 подключён `/github/login`;
+`/github/callback` ещё **не реализован**. Описание завершения входа ниже
+остаётся контрактом будущих частей.
 
 - `GET /api/v1/auth/github/login` — переход браузера, без JSON-тела и JWT;
-  создаёт временную OAuth-секцию session и возвращает 302 на GitHub.
-  Произвольный `return_to` и пользовательский адрес перенаправления не принимаются.
+  создаёт временную OAuth-секцию session и возвращает 302 на GitHub с
+  Cache-Control: no-store. Callback-адрес берётся только из GITHUB_REDIRECT_URI.
+  Необъявленные query-параметры игнорируются и не могут подменить return_to,
+  redirect_uri, client_id, state, scopes или PKCE. Существующая Refresh cookie
+  сохраняется. Для начала входа не нужны JWT, CSRF-заголовок или БД;
+  внешний HTTP-запрос к GitHub на этом шаге не выполняется.
 - `GET /api/v1/auth/github/callback` — возвращаемые GitHub query-параметры
   `state` и `code` либо `state` и `error`. При корректной попытке код
   обменивается с PKCE; создаётся наша Refresh cookie и возвращается 303

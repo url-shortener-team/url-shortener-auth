@@ -1,14 +1,23 @@
 # GitHub OAuth
 
-Статус на **11.12.2026**: части 1 и 2 закоммичены пользователем
-(`7b58b5f`, `4ffb488`), часть 3 подготовлена для проверки. По уточнению
+Статус на **11.12.2026**: части 1–3 закоммичены пользователем
+(`7b58b5f`, `4ffb488`, `d957684`), часть 4 подготовлена для проверки. По уточнению
 пользователя OAuth реализуется стандартной интеграцией **Authlib** со Starlette.
-Публичные `/github/login` и `/github/callback` пока не подключены;
+Подключён `GET /api/v1/auth/github/login`. Callback пока не реализован;
 вход в локальный аккаунт через GitHub ещё недоступен.
 После каждого этапа разработка останавливается для проверки пользователя;
 коммиты делает пользователь.
 
 ## Что реализовано
+
+- `GET /api/v1/auth/github/login` в [api/auth.py](../src/api/auth.py)
+  вызывает стандартный `authorize_redirect` с `GITHUB_REDIRECT_URI`.
+  Возвращает 302, Location на GitHub и Cache-Control: no-store;
+  SessionMiddleware устанавливает временную OAuth-cookie. JWT, Refresh Token
+  и заголовок CSRF для начала входа не нужны. БД, выпуск наших токенов
+  и GitHub API на этом шаге не вызываются.
+  Необъявленные query-параметры игнорируются: return_to, redirect_uri,
+  scope, state, client_id не могут подменить конфигурацию запроса.
 
 - `get_github_oauth` и `GitHubOAuthDep` в
   [core/dependencies.py](../src/core/dependencies.py) создают стандартный
@@ -96,10 +105,10 @@ GitHub должен отклонять повторный обмен одног�
    client secret и постоянный ключ подписи cookie, `.env.example`, Compose и docs.
 2. **SessionMiddleware — закоммичено; ручная OAuth-часть заменена Authlib.**
    Cookie и обязательная конфигурация сохраняются; ручные state/PKCE helpers удалены.
-3. **Authlib — готово для проверки.** Стандартный провайдер и GitHubOAuthDep,
+3. **Authlib — закоммичено.** Стандартный провайдер и GitHubOAuthDep,
    получение/валидация профиля, таймауты, безопасные ошибки и тесты с MockTransport.
-4. **GET /api/v1/auth/github/login.** Подключить реальную ручку к
-   `authorize_redirect` с фиксированным redirect_uri из настроек.
+4. **GET /api/v1/auth/github/login — готово для проверки.** Ручка подключена
+   к `authorize_redirect` с фиксированным redirect_uri и no-store.
 5. **Локальный пользователь и сессия.** Повторный вход по числовому GitHub ID,
    первый аккаунт без пароля, свободный username без учёта регистра,
    конкурентное создание и сохранение пользователя/Refresh Token через UoW
@@ -131,7 +140,8 @@ GITHUB_REDIRECT_URI, например http://localhost:8000/api/v1/auth/github/c
 постоянный ключ подписи по инструкции конфигурации. Для HTTP-примеров
 не смешивайте localhost и 127.0.0.1: это разные cookie-hosts. Для последующего
 refresh адрес Frontend должен быть в AUTH_ALLOWED_ORIGINS.
-Реальные OAuth-endpoints пока не подключены.
+Начать вход уже можно переходом браузера на `/api/v1/auth/github/login`;
+завершить его пока нельзя — callback будет подключён в части 6.
 
 Источники: [Authlib Starlette](https://docs.authlib.org/en/stable/oauth2/client/web/starlette.html),
 [Authlib Web Clients](https://docs.authlib.org/en/stable/oauth2/client/web/index.html),

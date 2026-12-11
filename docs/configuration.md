@@ -43,8 +43,11 @@ Alembic использует те же `DatabaseSettings`; отдельный UR
 `core/dependencies.py`. Провайдер создаёт обязательный экземпляр при первом
 обращении и кеширует его в процессе; отсутствие обязательных полей приводит
 к ошибке валидации, без fallback и без хранения в `app.state`.
-Пока провайдер не подключён к фабрике или endpoints: `SessionMiddleware`
-будет добавлен в части 2, вход и callback — в следующих частях.
+С части 2 провайдер вызывается из `create_app` при настройке `SessionMiddleware`.
+Все обязательные `GITHUB_*` должны быть заданы до импорта `main:app`, в том
+числе для запуска без Docker. Некорректная конфигурация останавливает сборку
+приложения. Это проверка настроек, без подключения к GitHub или PostgreSQL.
+OAuth-endpoints ещё не подключены.
 
 | Переменная | По умолчанию | Валидация и назначение |
 | --- | --- | --- |
@@ -74,10 +77,14 @@ uv run --locked python -c 'import secrets; print(secrets.token_urlsafe(32))'
 `.env`; заглушку из `.env.example` необходимо заменить. Ключ не генерируется
 при запуске: одинаковый ключ нужен между перезапусками и репликами.
 
-Для middleware выбран `SameSite=Lax` и HttpOnly, без Domain (host-only).
-Эти флаги пока являются контрактом части 2: сама cookie ещё не устанавливается.
-Она будет содержать state, PKCE verifier и абсолютный срок, а не авторизацию
-пользователя. Для неё не создаются PostgreSQL-таблица или миграция.
+Middleware подключён с `SameSite=Lax` и HttpOnly, без Domain (host-only).
+Он устанавливает cookie при изменении `request.session`; существующие
+бизнес-endpoints не записывают туда данные. Секция `github_oauth` содержит
+state, PKCE verifier и абсолютный срок, а не авторизацию пользователя.
+OAuth-cookie и Refresh cookie должны иметь разные имена: одинаковое имя
+останавливает создание приложения. Для OAuth-session не создаются
+PostgreSQL-таблица или миграция. При отсутствии OAuth-данных middleware
+не создаёт пустую cookie; стандартный `/health` её не устанавливает.
 Детали, контракт Frontend и ограничения — в [GitHub OAuth](github-oauth.md).
 
 ## Параметры Compose
@@ -257,8 +264,9 @@ APP_DOCS_ENABLED=false uv run --locked python src/start.py
 ## Фабрика приложения
 
 `create_app(settings=None)` в [main.py](../src/main.py) принимает готовый
-`Settings` или создаёт его из окружения. `AuthSettings` обязателен и всегда
-получается через `get_auth_settings()`, который кеширует экземпляр в процессе.
+`Settings` или создаёт его из окружения. `AuthSettings` и `GitHubSettings`
+обязательны и получаются через кешируемые `get_auth_settings()` и
+`get_github_settings()`. Второй задаёт параметры SessionMiddleware.
 Настройки в app.state не хранятся. CORS получает origins при сборке приложения,
 HTTP-зависимости получают AuthSettings через DI. После изменения окружения
 нужен перезапуск.
@@ -275,7 +283,7 @@ HTTP-зависимости получают AuthSettings через DI. Пос�
 опишите тип и валидацию в `Settings`, обновите `.env.example` и этот документ.
 `JWTSettings` подключён к регистрации через JWTManagerDep. `AuthSettings`
 подключён к фабрике и браузерному HTTP-слою.
-`GitHubSettings` и кешируемый провайдер уже подготовлены; подключение middleware
-и OAuth-endpoints выполняется в следующих частях задачи #8.
+`GitHubSettings` и кешируемый провайдер подключены к SessionMiddleware;
+OAuth-endpoints выполняются в следующих частях задачи #8.
 Использование фабрик PostgreSQL описано
 в [слое подключения](database.md).

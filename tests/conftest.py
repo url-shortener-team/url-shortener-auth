@@ -37,6 +37,24 @@ from core.dependencies import (
 from db.session import create_engine
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    environment = {
+        "GITHUB_CLIENT_ID": "example-client-id",
+        "GITHUB_CLIENT_SECRET": "example-client-secret",
+        "GITHUB_REDIRECT_URI": "https://auth.example.test/api/v1/auth/github/callback",
+        "GITHUB_FRONTEND_REDIRECT_URI": "https://app.example.test/auth/callback",
+        "GITHUB_SESSION_SECRET_KEY": "example-session-signing-key-for-tests-only",
+        "GITHUB_STATE_TTL_SECONDS": "600",
+        "GITHUB_COOKIE_NAME": "github_oauth",
+        "GITHUB_COOKIE_PATH": "/api/v1/auth/github",
+        "GITHUB_COOKIE_SECURE": "true",
+    }
+    patch = pytest.MonkeyPatch()
+    for name, value in environment.items():
+        patch.setenv(name, value)
+    config.add_cleanup(patch.undo)
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"

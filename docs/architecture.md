@@ -5,16 +5,20 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 [API-контракте](api-contract.md); реализованы каркас, PostgreSQL и парольный
 жизненный цикл сессии. Для API Keys реализованы DTO, настройки, генерация
 и создание/список/отзыв ключей по JWT, внутренняя проверка по сервисному токену.
-GitHub OAuth остаётся следующей задачей.
-По решению пользователя от 11.12.2026 временные данные OAuth будут храниться
+Для GitHub OAuth подготовлены конфигурация, DTO, SessionMiddleware и PKCE;
+HTTP-клиент и endpoints остаются следующими частями задачи.
+По решению пользователя от 11.12.2026 временные данные OAuth хранятся
 через `request.session` и Starlette `SessionMiddleware` в подписанной HttpOnly
 cookie, без отдельной таблицы PostgreSQL. Пользователи и Refresh Tokens остаются
 в существующем слое БД через UoW. Доступ к HTTP-session остаётся в HTTP-слое;
 сервисы получают DTO. Этапы и ограничения одноразовости описаны в
-[плане GitHub OAuth](github-oauth.md). Middleware пока не подключён.
+[плане GitHub OAuth](github-oauth.md). Middleware подключён в `create_app`.
 В части 1 задачи #8 подготовлены `GitHubSettings`, кешируемый провайдер и
 `GitHubSettingsDep` в `core/dependencies.py`, внутренние DTO в `schemas/github.py`.
-Настройки пока не запрашиваются фабрикой приложения или текущими endpoints.
+С части 2 настройки обязательно запрашиваются фабрикой приложения для
+SessionMiddleware. `utils/oauth.py` генерирует state/verifier и S256 challenge,
+проверяет state и абсолютный срок; `api/oauth_session.py` сохраняет/удаляет
+OAuth-секцию request.session и передаёт DTO без доступа к БД.
 
 ## Структура исходников
 

@@ -472,5 +472,26 @@ uv run --locked pytest tests/test_github_settings.py tests/test_github_schemas.p
 локальный HTTP, формат PKCE verifier, timezone срока и строгий числовой
 GitHub ID. Тесты используют собственные значения и временный dotenv;
 рабочая `.env`, PostgreSQL и настоящий GitHub не используются.
-Это проверки части 1, не работающего OAuth-входа: middleware, обработка
-истечения, клиент GitHub и endpoints добавляются в следующих этапах.
+Это проверки части 1. Middleware и обработка истечения добавлены в части 2;
+клиент GitHub и endpoints остаются следующими этапами.
+
+## Проверки временной OAuth-session и PKCE
+
+```bash
+uv run --locked pytest tests/test_oauth.py tests/test_oauth_session.py -q
+```
+
+Проверяются S256 по вектору RFC 7636, независимые случайные state/verifier,
+истечение на точной границе и после перезаписи cookie, передача session между
+запросами, новая копия приложения с тем же/другим ключом, подпись, повреждённые
+данные, чужой браузер, замена попытки и удаление только OAuth-секции.
+Отдельно проверяется известное ограничение replay сохранённой копии cookie;
+это не гарантия одноразовости state. Cookie не заменяет Refresh cookie,
+не отправляется браузером на `/health` при стандартном Path и поддерживает
+локальный HTTP с `GITHUB_COOKIE_SECURE=false`.
+
+`pytest_configure` в conftest устанавливает отдельные тестовые `GITHUB_*`
+до импорта `main:app` и восстанавливает окружение после pytest. Это позволяет
+проверять обязательный middleware без настоящего OAuth App и GitHub secrets
+в CI. Временные HTTP-маршруты создаются только в тестах, в рабочее приложение
+не добавляются. GitHub HTTP и PostgreSQL эти новые тесты не используют.

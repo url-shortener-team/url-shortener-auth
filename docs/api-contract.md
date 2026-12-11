@@ -155,11 +155,70 @@ API Keys не заменяют JWT для управления ключами и
 - Logout известного токена, включая истёкший или уже отозванный, возвращает
   204 без тела и удаляет cookie. Отсутствующая/пустая cookie или неизвестный
   токен дают 401 без удаления cookie. Остальные сессии не отзываются.
-- Для GitHub OAuth предлагается: callback устанавливает cookie, перенаправляет
+- Контракт GitHub OAuth: callback устанавливает cookie, перенаправляет
   во Frontend, затем Frontend получает Access Token через refresh.
   Локальные токены не передаются в URL.
+- По решению пользователя от 11.12.2026 временные OAuth-данные будут храниться
+  через `request.session` в отдельной подписанной HttpOnly cookie, без новой
+  таблицы PostgreSQL. Callback проверяет ожидаемый `state` и абсолютный срок,
+  удаляет OAuth-данные из session и использует PKCE S256. Удаление cookie
+  не гарантирует отклонение ранее скопированной cookie; серверного учёта
+  использования `state` не будет. Middleware и маршруты пока не реализованы;
+  этапы и ограничения — в [плане](github-oauth.md).
 - Первый GitHub-вход создаёт локального пользователя, повторный находит его
   по числовому GitHub ID. Отмена или ошибка не создаёт сессию.
+
+## Контракт GitHub OAuth
+
+Статус: конфигурация и внутренние DTO добавлены в части 1 задачи #8.
+Оба OAuth-endpoint и SessionMiddleware пока **не реализованы**.
+
+- `GET /api/v1/auth/github/login` — переход браузера, без JSON-тела и JWT;
+  создаёт временную OAuth-секцию session и возвращает 302 на GitHub.
+  Произвольный `return_to` и пользовательский адрес перенаправления не принимаются.
+- `GET /api/v1/auth/github/callback` — возвращаемые GitHub query-параметры
+  `state` и `code` либо `state` и `error`. При корректной попытке код
+  обменивается с PKCE; создаётся наша Refresh cookie и возвращается 303
+  на `GITHUB_FRONTEND_REDIRECT_URI` без токенов в URL.
+- Frontend после успешного перехода вызывает `POST /api/v1/auth/refresh`
+  с `credentials: include`, разрешённым Origin и `X-CSRF-Protection: 1`.
+  Он получает Access Token в JSON и сохраняет его в памяти. Этот вызов
+  использует существующую ротацию Refresh Token и срок семь дней от обновления.
+- При контролируемой ошибке OAuth callback возвращает 303 на тот же
+  фиксированный Frontend URL с одним безопасным `oauth_error`. Новая сессия
+  не создаётся. Сырые ошибки GitHub, код авторизации, state и секреты в этот
+  адрес не копируются. Необработанные ошибки БД/приложения используют
+  существующий безопасный 500 в формате `ErrorResponse`.
+- OAuth GET-запросы защищаются session/state и PKCE; требовать от перехода
+  с GitHub браузерный заголовок `X-CSRF-Protection` не предполагается.
+- Для callback предусмотрены `Cache-Control: no-store` и
+  `Referrer-Policy: no-referrer`, исключение чувствительных query-параметров
+  из access logs. Это требования к части 6, не уже подключённые заголовки.
+
+Значения `oauth_error` определены в `GitHubOAuthError`:
+
+| Код | Ситуация |
+| --- | --- |
+| `access_denied` | GitHub сообщил об отмене при корректной session/state |
+| `invalid_state` | Отсутствующая, повреждённая или истёкшая OAuth-session, отсутствующий либо несовпадающий state |
+| `authentication_failed` | При корректной session отсутствует допустимый code, параметры противоречат друг другу либо GitHub отклонил обмен кода |
+| `provider_unavailable` | Таймаут, недоступность, rate limit или некорректный ответ GitHub |
+
+Frontend отображает собственный текст по коду. Enum не является исключением;
+новые классы кастомных исключений/handlers на этом этапе не добавляются.
+
+Внутренние DTO в [schemas/github.py](../src/schemas/github.py):
+
+| DTO | Данные и назначение |
+| --- | --- |
+| `OAuthSessionData` | `state: SecretStr` (1–128), `code_verifier: SecretStr` (43–128 unreserved ASCII), `expires_at: aware datetime`; дополнительные поля запрещены |
+| `GitHubProfile` | `id`: положительный строгий integer до `2^63−1`, `login`: строка 1–64; остальные поля ответа GitHub игнорируются и не сохраняются в DTO |
+
+Это не публичные JSON-ответы. Session DTO маскирует state/verifier в repr и
+обычной JSON-сериализации: будущая запись в `request.session` должна явно
+извлекать секреты. Сам DTO не проверяет текущий момент — истечение проверяет
+логика обработки попытки в части 2. Ограничения cookie-replay описаны в
+[плане GitHub OAuth](github-oauth.md#ограничение-одноразовости).
 
 ## Контракт с Link Service
 
@@ -275,7 +334,8 @@ Link Service не читает таблицы Auth Service. Недоступно
 - Имена, Path, Secure и SameSite cookies, разрешённые CORS origins
   и механизм CSRF-защиты — с Frontend.
 - Координация конкурентных refresh-запросов во Frontend с учётом одноразовой ротации.
-- Адрес возврата из GitHub OAuth и способ передачи ошибок/отмены во Frontend.
+- Фактические адреса GitHub callback/Frontend, регистрация OAuth App и реализация
+  страницы Frontend по контракту `oauth_error`; домены пока не выбраны.
 - Подтверждение согласованного контракта `X-API-Key` и межсервисного Bearer
   с командой Link Service; сетевые правила для `/internal/*` при развёртывании.
 

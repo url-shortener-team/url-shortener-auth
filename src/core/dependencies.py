@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from core.config import (
     AuthSettings,
     DatabaseSettings,
+    GitHubSettings,
     InternalServiceSettings,
     JWTSettings,
 )
@@ -28,6 +29,14 @@ def get_auth_settings() -> AuthSettings:
 
 
 AuthSettingsDep = Annotated[AuthSettings, Depends(get_auth_settings)]
+
+
+@lru_cache
+def get_github_settings() -> GitHubSettings:
+    return GitHubSettings()
+
+
+GitHubSettingsDep = Annotated[GitHubSettings, Depends(get_github_settings)]
 
 
 @lru_cache

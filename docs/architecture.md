@@ -6,6 +6,15 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 жизненный цикл сессии. Для API Keys реализованы DTO, настройки, генерация
 и создание/список/отзыв ключей по JWT, внутренняя проверка по сервисному токену.
 GitHub OAuth остаётся следующей задачей.
+По решению пользователя от 11.12.2026 временные данные OAuth будут храниться
+через `request.session` и Starlette `SessionMiddleware` в подписанной HttpOnly
+cookie, без отдельной таблицы PostgreSQL. Пользователи и Refresh Tokens остаются
+в существующем слое БД через UoW. Доступ к HTTP-session остаётся в HTTP-слое;
+сервисы получают DTO. Этапы и ограничения одноразовости описаны в
+[плане GitHub OAuth](github-oauth.md). Middleware пока не подключён.
+В части 1 задачи #8 подготовлены `GitHubSettings`, кешируемый провайдер и
+`GitHubSettingsDep` в `core/dependencies.py`, внутренние DTO в `schemas/github.py`.
+Настройки пока не запрашиваются фабрикой приложения или текущими endpoints.
 
 ## Структура исходников
 

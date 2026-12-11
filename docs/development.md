@@ -460,3 +460,17 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest -m 'not compose' -q
 Оба включают SQL-логирование INFO и используют только временную PostgreSQL
 и тестовые секреты. Матрица готовности и граница интеграции —
 в [API Keys](api-keys.md#итоговая-проверка-задачи-7).
+
+## Проверки конфигурации и DTO GitHub OAuth
+
+```bash
+uv run --locked pytest tests/test_github_settings.py tests/test_github_schemas.py -q
+```
+
+Проверяются обязательные настройки, безопасные фиксированные redirect URL,
+маскирование секретов, приоритет окружения, кеширование провайдера,
+локальный HTTP, формат PKCE verifier, timezone срока и строгий числовой
+GitHub ID. Тесты используют собственные значения и временный dotenv;
+рабочая `.env`, PostgreSQL и настоящий GitHub не используются.
+Это проверки части 1, не работающего OAuth-входа: middleware, обработка
+истечения, клиент GitHub и endpoints добавляются в следующих этапах.

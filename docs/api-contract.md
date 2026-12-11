@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, управление и внутренняя проверка API Keys, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, GitHub-вход, управление и внутренняя проверка API Keys, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -13,10 +13,11 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 `GET /api/v1/api-keys` возвращает метаданные действующих ключей владельца.
 `DELETE /api/v1/api-keys/{id}` отзывает собственный ключ по JWT.
 `POST /internal/api-keys/verify` проверяет API Key по сервисному Bearer-токену.
-Остальные бизнес-endpoints таблицы остаются планом.
+`GET /api/v1/auth/github/login` начинает OAuth через редирект на GitHub.
+`GET /api/v1/auth/github/callback` завершает вход, устанавливает Refresh cookie
+и перенаправляет во Frontend.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; GitHub OAuth ниже описывает планируемый
-контракт. Подробности — в [регистрации](registration.md)
+с Frontend/Link Service ещё впереди; GitHub OAuth описан ниже. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
@@ -49,6 +50,10 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
   без обязательного набора спецсимволов. Эти ограничения реализованы
   в `CredentialsRequest`; регистр username, пробелы и регистр пароля
   не изменяются. Пробелы в username отклоняются, в пароле сохраняются.
+- Для новых GitHub-аккаунтов согласован служебный username `github:<id>`.
+  Он не пересекается с парольными именами: CredentialsRequest запрещает
+  двоеточие. UserResponse сохраняет прежнюю схему и может возвращать это
+  служебное имя в поле username. Сопоставление идёт только по GitHub ID.
 - Пользователь определяется по токену или API Key; `user_id` из тела запроса
   не используется для назначения владельца.
 - Email и поля Google отсутствуют. Пароли, хеши и токены GitHub не возвращаются.
@@ -109,8 +114,8 @@ JSON-ответ должен передавать токен клиенту.
 | `GET /api/v1/api-keys` | JWT | Без тела | 200, массив `ApiKeyResponse` действующих ключей владельца | Реализован |
 | `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | Реализован |
 | `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | Реализован |
-| `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | План |
-| `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
+| `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | Реализован |
+| `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | Реализован |
 
 API Keys не заменяют JWT для управления ключами и вызова `/auth/me`:
 для этих endpoints в ТЗ явно задан JWT. Scopes у API Keys отсутствуют.
@@ -155,11 +160,93 @@ API Keys не заменяют JWT для управления ключами и
 - Logout известного токена, включая истёкший или уже отозванный, возвращает
   204 без тела и удаляет cookie. Отсутствующая/пустая cookie или неизвестный
   токен дают 401 без удаления cookie. Остальные сессии не отзываются.
-- Для GitHub OAuth предлагается: callback устанавливает cookie, перенаправляет
+- Контракт GitHub OAuth: callback устанавливает cookie, перенаправляет
   во Frontend, затем Frontend получает Access Token через refresh.
   Локальные токены не передаются в URL.
+- По решению пользователя от 11.12.2026 временные OAuth-данные будут храниться
+  через `request.session` в отдельной подписанной HttpOnly cookie, без новой
+  таблицы PostgreSQL. Authlib проверяет ожидаемый `state`, middleware — возраст подписи cookie,
+  удаляет OAuth-данные из session и использует PKCE S256. Удаление cookie
+  не гарантирует отклонение ранее скопированной cookie; серверного учёта
+  использования `state` не будет. SessionMiddleware и Authlib подключены,
+  маршруты пока не реализованы; с части 3 state/PKCE и обмен кода выполняет Authlib;
+  этапы и ограничения — в [плане](github-oauth.md).
 - Первый GitHub-вход создаёт локального пользователя, повторный находит его
   по числовому GitHub ID. Отмена или ошибка не создаёт сессию.
+
+## Контракт GitHub OAuth
+
+Статус: конфигурация и внутренние DTO добавлены в части 1 задачи #8;
+SessionMiddleware — в части 2, стандартный OAuth-клиент Authlib и получение
+профиля — в части 3. В части 4 подключён `/github/login`,
+в части 6 — `/github/callback`. Оба маршрута реализованы;
+Ручную проверку с реальным GitHub OAuth App пользователь подтвердил 11.12.2026;
+автотесты используют подмену провайдера.
+
+В части 5 реализован сервис `AuthService.login_with_github`: он получает
+профиль, атомарно создаёт/получает пользователя по числовому GitHub ID
+и сохраняет наш Refresh Token. Метод возвращает SecretStr, JWT не выпускает.
+Callback вызывает этот сервис и устанавливает cookie только после успешного commit.
+
+- `GET /api/v1/auth/github/login` — переход браузера, без JSON-тела и JWT;
+  создаёт временную OAuth-секцию session и возвращает 302 на GitHub с
+  Cache-Control: no-store. Callback-адрес берётся только из GITHUB_REDIRECT_URI.
+  Необъявленные query-параметры игнорируются и не могут подменить return_to,
+  redirect_uri, client_id, state, scopes или PKCE. Существующая Refresh cookie
+  сохраняется. Для начала входа не нужны JWT, CSRF-заголовок или БД;
+  внешний HTTP-запрос к GitHub на этом шаге не выполняется.
+- `GET /api/v1/auth/github/callback` — возвращаемые GitHub query-параметры
+  `state` и `code` либо `state` и `error`: каждый параметр непустой и указан
+  ровно один раз, code и error взаимоисключающие. Сначала проверяется state,
+  в том числе при отмене. Неверные параметры отклоняются до GitHub HTTP
+  и создания сервиса/UoW. При корректной попытке код обменивается с PKCE;
+  создаётся наша Refresh cookie и возвращается 303
+  на `GITHUB_FRONTEND_REDIRECT_URI` без токенов в URL.
+- Frontend после успешного перехода вызывает `POST /api/v1/auth/refresh`
+  с `credentials: include`, разрешённым Origin и `X-CSRF-Protection: 1`.
+  Он получает Access Token в JSON и сохраняет его в памяти. Этот вызов
+  использует существующую ротацию Refresh Token и срок семь дней от обновления.
+- При контролируемой ошибке OAuth callback возвращает 303 на тот же
+  фиксированный Frontend URL с одним безопасным `oauth_error`. Новая сессия
+  не создаётся. Сырые ошибки GitHub, код авторизации, state и секреты в этот
+  адрес не копируются. Необработанные ошибки БД/приложения используют
+  существующий безопасный 500 в формате `ErrorResponse`.
+- OAuth GET-запросы защищаются session/state и PKCE; требовать от перехода
+  с GitHub браузерный заголовок `X-CSRF-Protection` не предполагается.
+- Успешный и контролируемый ошибочный 303 содержат `Cache-Control: no-store`
+  и `Referrer-Policy: no-referrer`. Запись указанного state удаляется через
+  Authlib при обработке попытки, в том числе при отмене и ошибках.
+  Неверный state не удаляет другую действующую попытку.
+- По решению пользователя нет дополнительного callback middleware или
+  маскирования логов. Стандартный access log Uvicorn сохраняет query code/state.
+  Дополнительные заголовки callback не гарантируются на необработанном 500.
+
+Значения `oauth_error` определены в `GitHubOAuthError`:
+
+| Код | Ситуация |
+| --- | --- |
+| `access_denied` | GitHub сообщил об отмене при корректной session/state |
+| `invalid_state` | Отсутствующая, повреждённая или истёкшая OAuth-session, отсутствующий либо несовпадающий state |
+| `authentication_failed` | При корректной session отсутствует допустимый code, параметры противоречат друг другу либо GitHub отклонил обмен кода |
+| `provider_unavailable` | Таймаут, недоступность, rate limit или некорректный ответ GitHub |
+
+Frontend отображает собственный текст по коду. С части 3 адаптер использует
+GitHubError с enum-причиной и отдельным handler. На callback он преобразует
+контролируемые ошибки в описанные выше 303; на других маршрутах возвращает JSON. Подробности — в [ошибках](errors.md).
+
+Внутренние DTO в [schemas/github.py](../src/schemas/github.py):
+
+| DTO | Данные и назначение |
+| --- | --- |
+| `GitHubProfile` | `id`: положительный строгий integer до `2^63−1`, `login`: строка 1–64; остальные поля ответа GitHub игнорируются и не сохраняются в DTO |
+
+GitHubProfile используется внутри Auth Service, не является публичным ответом.
+Ручка получает id/login через GitHubProfileDep (get_github_profile) из
+core/dependencies.py; провайдер вызывает стандартный Authlib userinfo.
+OAuthSessionData и ручные helpers удалены в части 3: формат session, state,
+PKCE и обмен кода принадлежат Authlib; срок ограничивается подписью cookie.
+Ограничения cookie-replay описаны в
+[плане GitHub OAuth](github-oauth.md#ограничение-одноразовости).
 
 ## Контракт с Link Service
 
@@ -275,7 +362,8 @@ Link Service не читает таблицы Auth Service. Недоступно
 - Имена, Path, Secure и SameSite cookies, разрешённые CORS origins
   и механизм CSRF-защиты — с Frontend.
 - Координация конкурентных refresh-запросов во Frontend с учётом одноразовой ротации.
-- Адрес возврата из GitHub OAuth и способ передачи ошибок/отмены во Frontend.
+- Фактические адреса GitHub callback/Frontend, регистрация OAuth App и реализация
+  страницы Frontend по контракту `oauth_error`; домены пока не выбраны.
 - Подтверждение согласованного контракта `X-API-Key` и межсервисного Bearer
   с командой Link Service; сетевые правила для `/internal/*` при развёртывании.
 

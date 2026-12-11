@@ -75,6 +75,52 @@ class InternalServiceSettings(BaseSettings):
         return token
 
 
+class GitHubSettings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="GITHUB_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    client_id: str = Field(min_length=1, pattern=r"^\S+$")
+    client_secret: SecretStr = Field(min_length=1)
+    redirect_uri: AnyHttpUrl
+    frontend_redirect_uri: AnyHttpUrl
+    session_secret_key: SecretStr = Field(min_length=32)
+    state_ttl_seconds: int = Field(default=600, gt=0)
+    http_timeout_seconds: float = Field(default=5.0, gt=0, allow_inf_nan=False)
+    cookie_name: str = Field(default="github_oauth", pattern=r"^[A-Za-z0-9_-]+$")
+    cookie_path: str = Field(
+        default="/api/v1/auth/github", pattern=r"^/[A-Za-z0-9/_-]*$"
+    )
+    cookie_secure: bool = True
+
+    @field_validator("client_secret", "session_secret_key")
+    @classmethod
+    def validate_secret(cls, value: SecretStr) -> SecretStr:
+        if any(character.isspace() for character in value.get_secret_value()):
+            raise ValueError("GitHub OAuth secrets must not contain whitespace")
+        return value
+
+    @field_validator("redirect_uri", "frontend_redirect_uri")
+    @classmethod
+    def validate_redirect_uri(cls, url: AnyHttpUrl) -> AnyHttpUrl:
+        if (
+            url.username is not None
+            or url.password is not None
+            or url.query is not None
+            or url.fragment is not None
+            or "*" in (url.host or "")
+        ):
+            raise ValueError(
+                "Redirect URLs must not contain credentials, query parameters, "
+                "fragments or wildcard hosts"
+            )
+        return url
+
+
 class AuthSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="AUTH_",

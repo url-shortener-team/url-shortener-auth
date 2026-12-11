@@ -36,6 +36,71 @@ Alembic использует те же `DatabaseSettings`; отдельный UR
 Эти параметры соединения не являются дополнительными переменными окружения.
 Инструкции — в [документации миграций](migrations.md).
 
+## Настройки GitHub OAuth
+
+В части 1 задачи #8 добавлен `GitHubSettings` с префиксом `GITHUB_`.
+`get_github_settings` и `GitHubSettingsDep` определены только в
+`core/dependencies.py`. Провайдер создаёт обязательный экземпляр при первом
+обращении и кеширует его в процессе; отсутствие обязательных полей приводит
+к ошибке валидации, без fallback и без хранения в `app.state`.
+С части 2 провайдер вызывается из `create_app` при настройке `SessionMiddleware`.
+Все обязательные `GITHUB_*` должны быть заданы до импорта `main:app`, в том
+числе для запуска без Docker. Некорректная конфигурация останавливает сборку
+приложения. Это проверка настроек, без подключения к GitHub или PostgreSQL.
+Подключены `/api/v1/auth/github/login` и `/api/v1/auth/github/callback`.
+
+| Переменная | По умолчанию | Валидация и назначение |
+| --- | --- | --- |
+| `GITHUB_CLIENT_ID` | Обязательна | Непустой идентификатор OAuth App без пробельных символов |
+| `GITHUB_CLIENT_SECRET` | Обязательна | Непустой `SecretStr` без пробельных символов, только для Auth Service |
+| `GITHUB_REDIRECT_URI` | Обязательна | Полный HTTP(S) URL callback Auth, обычно `/api/v1/auth/github/callback` |
+| `GITHUB_FRONTEND_REDIRECT_URI` | Обязательна | Один полный HTTP(S) URL страницы завершения на Frontend |
+| `GITHUB_SESSION_SECRET_KEY` | Обязательна | `SecretStr`, минимум 32 символа без пробелов; постоянный случайный ключ подписи OAuth-cookie |
+| `GITHUB_STATE_TTL_SECONDS` | `600` | Положительное целое, max_age подписи OAuth-cookie и expires_in Authlib — по умолчанию 10 минут |
+| `GITHUB_HTTP_TIMEOUT_SECONDS` | `5.0` | Конечное положительное число; таймаут сетевых операций Authlib |
+| `GITHUB_COOKIE_NAME` | `github_oauth` | Непустое имя из латинских букв, цифр, `_`, `-`; отдельная от Refresh cookie |
+| `GITHUB_COOKIE_PATH` | `/api/v1/auth/github` | Путь с ведущим `/`, без управляющих символов; должен охватывать login и callback |
+| `GITHUB_COOKIE_SECURE` | `true` | Для локального HTTP в `.env.example` задано `false`; для HTTPS требуется `true` |
+
+Оба URL отклоняют credentials, query, fragment и wildcard-host. Это фиксированные
+адреса из окружения; произвольный `return_to` не предусмотрен. HTTP разрешён
+для локальной разработки. В `.env.example` используются localhost и примерные
+порты: это не выбранные домены развёртывания.
+
+Client secret и ключ подписи маскируются в `repr` и JSON настроек. Для ключа
+подписи можно сгенерировать 32 случайных байта в URL-safe представлении:
+
+```bash
+uv run --locked python -c 'import secrets; print(secrets.token_urlsafe(32))'
+```
+
+Результат задаётся как `GITHUB_SESSION_SECRET_KEY` через окружение или локальный
+`.env`; заглушку из `.env.example` необходимо заменить. Ключ не генерируется
+при запуске: одинаковый ключ нужен между перезапусками и репликами.
+
+Middleware подключён с `SameSite=Lax` и HttpOnly, без Domain (host-only).
+Он устанавливает cookie при изменении `request.session`; существующие
+бизнес-endpoints не записывают туда данные. С части 3 state и PKCE verifier
+сохраняет Authlib в собственном формате `_state_github_<state>`.
+OAuth-cookie и Refresh cookie должны иметь разные имена: одинаковое имя
+останавливает создание приложения. Для OAuth-session не создаются
+PostgreSQL-таблица или миграция. При отсутствии OAuth-данных middleware
+не создаёт пустую cookie; стандартный `/health` её не устанавливает.
+Возраст подписи cookie проверяется с max_age=GITHUB_STATE_TTL_SECONDS;
+Authlib framework.expires_in настроен на тот же срок. Чтение exp в Authlib
+не заменяет проверку возраста cookie, поэтому существующую OAuth-попытку
+не продлевают перезаписью cookie и посторонними данными session.
+Ручная проверка expires_at удалена вместе с собственной реализацией PKCE.
+
+GitHubOAuthDep и get_github_oauth находятся в core/dependencies.py.
+Они регистрируют стандартный StarletteOAuth2App через OAuth.register:
+S256, client_secret_post, authorization_code, без дополнительных scopes.
+Redirects выключены, trust_env=false; открытие/закрытие HTTP-клиентов
+выполняет Authlib. Её логи ограничены WARNING, чтобы DEBUG не раскрывал verifier.
+GitHubProfileDep/get_github_profile там же получают id/login стандартными
+authorize_access_token и userinfo; userinfo_endpoint настроен на GitHub /user.
+Детали, контракт Frontend и ограничения — в [GitHub OAuth](github-oauth.md).
+
 ## Параметры Compose
 
 | Переменная | По умолчанию | Назначение |
@@ -213,8 +278,9 @@ APP_DOCS_ENABLED=false uv run --locked python src/start.py
 ## Фабрика приложения
 
 `create_app(settings=None)` в [main.py](../src/main.py) принимает готовый
-`Settings` или создаёт его из окружения. `AuthSettings` обязателен и всегда
-получается через `get_auth_settings()`, который кеширует экземпляр в процессе.
+`Settings` или создаёт его из окружения. `AuthSettings` и `GitHubSettings`
+обязательны и получаются через кешируемые `get_auth_settings()` и
+`get_github_settings()`. Второй задаёт параметры SessionMiddleware.
 Настройки в app.state не хранятся. CORS получает origins при сборке приложения,
 HTTP-зависимости получают AuthSettings через DI. После изменения окружения
 нужен перезапуск.
@@ -231,6 +297,8 @@ HTTP-зависимости получают AuthSettings через DI. Пос�
 опишите тип и валидацию в `Settings`, обновите `.env.example` и этот документ.
 `JWTSettings` подключён к регистрации через JWTManagerDep. `AuthSettings`
 подключён к фабрике и браузерному HTTP-слою.
-Настройки GitHub OAuth будут добавлены в соответствующей задаче.
+`GitHubSettings` и кешируемый провайдер подключены к SessionMiddleware;
+начало входа использует GITHUB_REDIRECT_URI, callback перенаправляет на
+GITHUB_FRONTEND_REDIRECT_URI. Эти URL берутся только из настроек.
 Использование фабрик PostgreSQL описано
 в [слое подключения](database.md).

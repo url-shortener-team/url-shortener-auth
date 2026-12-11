@@ -3,19 +3,22 @@ from collections.abc import Mapping
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
+from core.dependencies import get_github_settings
 from core.exceptions import (
     ApplicationError,
     AuthenticationError,
     ConflictError,
     CSRFError,
+    GitHubError,
     NotFoundError,
     PermissionDeniedError,
 )
 from schemas.errors import ErrorResponse
+from schemas.github import GitHubOAuthError
 
 logger = logging.getLogger(__name__)
 
@@ -116,6 +119,37 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
     return _error_response(exc.status_code, headers=exc.headers)
 
 
+async def github_error_handler(
+    request: Request, exc: GitHubError
+) -> JSONResponse | RedirectResponse:
+    if request.url.path == "/api/v1/auth/github/callback":
+        frontend_uri = str(get_github_settings().frontend_redirect_uri)
+        return RedirectResponse(
+            f"{frontend_uri}?oauth_error={exc.reason.value}",
+            status_code=status.HTTP_303_SEE_OTHER,
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        )
+    errors = {
+        GitHubOAuthError.ACCESS_DENIED: (403, "GitHub sign-in was cancelled."),
+        GitHubOAuthError.INVALID_STATE: (
+            400,
+            "Invalid or expired GitHub sign-in session. Please start again.",
+        ),
+        GitHubOAuthError.AUTHENTICATION_FAILED: (400, "GitHub sign-in failed."),
+        GitHubOAuthError.PROVIDER_UNAVAILABLE: (
+            503,
+            "GitHub is temporarily unavailable. Please try again later.",
+        ),
+    }
+    status_code, message = errors[exc.reason]
+    response = ErrorResponse(code=exc.reason.value, message=message)
+    return JSONResponse(
+        status_code=status_code,
+        content=response.model_dump(),
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 async def request_validation_error_handler(
     _request: Request, _exc: RequestValidationError
 ) -> JSONResponse:
@@ -136,6 +170,7 @@ def register_exception_handlers(application: FastAPI) -> None:
         permission_denied_error_handler
     )
     application.exception_handler(CSRFError)(csrf_error_handler)
+    application.exception_handler(GitHubError)(github_error_handler)
     application.exception_handler(HTTPException)(http_exception_handler)
     application.exception_handler(RequestValidationError)(
         request_validation_error_handler

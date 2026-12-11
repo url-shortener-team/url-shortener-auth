@@ -460,3 +460,111 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest -m 'not compose' -q
 Оба включают SQL-логирование INFO и используют только временную PostgreSQL
 и тестовые секреты. Матрица готовности и граница интеграции —
 в [API Keys](api-keys.md#итоговая-проверка-задачи-7).
+
+## Проверки конфигурации и DTO GitHub OAuth
+
+```bash
+uv run --locked pytest tests/test_github_settings.py tests/test_github_schemas.py -q
+```
+
+Проверяются обязательные настройки, безопасные фиксированные redirect URL,
+маскирование секретов, приоритет окружения, кеширование провайдера,
+локальный HTTP, таймаут транспорта и строгий числовой
+GitHub ID. Тесты используют собственные значения и временный dotenv;
+рабочая `.env`, PostgreSQL и настоящий GitHub не используются.
+Это проверки части 1. Middleware и обработка истечения добавлены в части 2;
+клиент Authlib подготовлен в части 3; login/callback подключены в частях 4 и 6.
+
+## Проверки Authlib и GitHub OAuth
+
+```bash
+uv run --locked pytest tests/test_github_oauth.py tests/test_github_oauth_http.py -q
+```
+
+Тесты используют настоящий StarletteOAuth2App и HTTPX2 MockTransport:
+проверяются S256 и передача verifier при обмене, client_secret_post,
+фиксированные адреса, профиль и отказ до внешнего HTTP при неверном state.
+Проверяются таймауты/сеть, rate limit, 4xx/5xx, редиректы, невалидный JSON,
+отсутствующий токен, неправильный профиль и отсутствие секретов даже при
+DEBUG остальных логгеров. Ошибки получают безопасные английские ответы.
+
+HTTP-проверки используют SessionMiddleware и библиотечные методы Authlib:
+cookie flags/возраст подписи, новый экземпляр приложения с прежним ключом,
+другой браузер, подмена cookie, замена попытки и обычный повтор callback.
+Replay сохранённой старой cookie остаётся задокументированным ограничением;
+это не гарантия одноразовости state, мок GitHub повторный code не отклоняет.
+
+`pytest_configure` задаёт отдельные GITHUB_* до импорта main:app.
+Тестовые HTTP-маршруты добавляются только в тестах, реальные GitHub и
+PostgreSQL этому набору не нужны. Прежние test_oauth.py/test_oauth_session.py
+удалены вместе с собственной реализацией. HTTPX2 остаётся транспортом Authlib
+и TestClient, переходит в рабочие зависимости. Для mypy используются
+соответствующие types-authlib без общего отключения строгих проверок.
+
+## Проверки начала GitHub-входа
+
+```bash
+uv run --locked pytest tests/test_github_login.py -q
+```
+
+Проверяется реальная GET /api/v1/auth/github/login: 302 на GitHub, фиксированный
+callback, согласованность PKCE и cookie, no-store, отсутствие дополнительных
+scopes, игнорирование параметров подмены и сохранение Refresh cookie.
+OpenAPI описывает публичный 302 без JSON-тела и обязательной авторизации.
+Провайдеры БД/JWT/профиля и внешний HTTP заменены отказом при обращении:
+начало входа их не использует. Завершение входа проверяется отдельным набором callback.
+
+## Проверки GitHub-пользователя и локальной сессии
+
+```bash
+uv run --locked pytest tests/test_github_auth.py tests/test_user_repository.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_github_auth_postgres.py -q
+```
+
+Проверяется username `github:<id>`, отдельность парольного числового имени,
+первый/повторный вход, смена или повторное использование GitHub login,
+сохранность существующего пользователя, один владелец при конкурентном первом
+входе и независимые Refresh Tokens. При сбое записи токена или commit
+проверяется rollback, при реальной коллизии хеша — сохранность старой сессии
+и отсутствие нового пользователя. JWT в GitHub-методе не выпускается.
+GitHub HTTP не нужен: сервис получает уже проверенный DTO профиля.
+
+## Проверки GitHub callback
+
+```bash
+uv run --locked pytest tests/test_github_callback.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_github_callback_postgres.py -q
+```
+
+Проверяется реальная ручка с Authlib и MockTransport: успех, Refresh cookie,
+303 на фиксированный Frontend, no-store/no-referrer, отмена, отсутствующие,
+пустые и дублирующиеся параметры, неверный state, другой браузер, подмена
+cookie, обычный повтор callback и ошибки GitHub. Отказы до получения профиля
+не создают сервис/UoW. При ошибке БД сохраняется обычный JSON 500.
+Дополнительного middleware и маскирования access logs нет по решению
+пользователя: стандартные логи Uvicorn содержат query callback.
+
+PostgreSQL-набор проходит callback → refresh с ротацией → JWT → /me → logout,
+проверяет повторный вход с тем же GitHub ID и реальный конфликт хеша токена:
+новый аккаунт откатывается, прежняя сессия сохраняется. GitHub заменён HTTP-моком;
+реальный OAuth App этими тестами не проверяется.
+
+## Итоговая проверка GitHub OAuth
+
+```bash
+uv run --locked pytest tests/test_github_*.py -m 'not postgres' -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_github_*.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest -m 'not compose' -q
+```
+
+Дополнительно публичный callback проверяется с истёкшей подписанной cookie
+и после создания нового приложения с прежним/другим ключом подписи.
+На PostgreSQL проверяются отмена, неверный state и недоступность провайдера
+при уже действующей сессии: нет нового пользователя/токена, старая cookie
+сохраняется и её refresh остаётся успешным.
+Матрица всех сценариев и инструкция ручной проверки с настоящим OAuth App —
+в [GitHub OAuth](github-oauth.md#итоговая-сверка-задачи-8).
+Ручную проверку пользователь подтвердил 11.12.2026; временный тестовый Frontend
+удалён пользователем. Для повторной проверки он не требуется: инструкция
+использует возврат на /docs и браузерную консоль. Автотесты не обращаются
+к настоящему GitHub и не используют рабочие секреты.

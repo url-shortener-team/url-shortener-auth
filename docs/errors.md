@@ -112,6 +112,31 @@ Access/Refresh Tokens и приватного ключа в ответе и се
 
 ## Стандартные ошибки
 
+Для GitHub OAuth добавлен `GitHubError` с причиной из `GitHubOAuthError` и
+отдельным `github_error_handler`. Текст внешних ошибок Authlib/HTTP не копируется
+в исключение, ответ или лог. Ответ имеет Cache-Control: no-store.
+
+| Причина | HTTP | Сообщение |
+| --- | --- | --- |
+| `access_denied` | 403 | `GitHub sign-in was cancelled.` |
+| `invalid_state` | 400 | `Invalid or expired GitHub sign-in session. Please start again.` |
+| `authentication_failed` | 400 | `GitHub sign-in failed.` |
+| `provider_unavailable` | 503 | `GitHub is temporarily unavailable. Please try again later.` |
+
+MismatchingStateError преобразуется в invalid_state; отказ обмена кода — в
+authentication_failed; ошибка клиента/провайдера, rate limit, таймаут,
+невалидный JSON/профиль — в provider_unavailable. GitHub API 401 также даёт
+authentication_failed. Логи Authlib ограничены WARNING: DEBUG содержит verifier.
+На публичном `/api/v1/auth/github/callback` этот же handler передаёт
+контролируемые ошибки Frontend через oauth_error и 303 по API-контракту,
+с no-store/no-referrer. URL берётся из кешируемого get_github_settings
+в core/dependencies.py; настройки в app.state не сохраняются.
+Таблица выше описывает JSON-ответы на остальных маршрутах.
+State проверяется и при отмене; запись попытки удаляется через Authlib.
+Необработанные ошибки БД/приложения возвращают прежний JSON 500.
+По решению пользователя дополнительный middleware и фильтры логов
+не добавляются: стандартный access log Uvicorn содержит query callback.
+
 | HTTP | Код | Сообщение |
 | --- | --- | --- |
 | 400 | `bad_request` | Invalid request. |

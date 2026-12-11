@@ -1,10 +1,14 @@
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi.responses import RedirectResponse
 
 from api.cookies import delete_refresh_cookie, set_refresh_cookie
 from core.dependencies import (
     AuthServiceDep,
     AuthSettingsDep,
     CurrentUserDep,
+    GitHubOAuthDep,
+    GitHubProfileDep,
+    GitHubSettingsDep,
     RefreshTokenDep,
     require_csrf,
 )
@@ -22,6 +26,47 @@ router = APIRouter(
         }
     },
 )
+
+
+@router.get(
+    "/github/login",
+    status_code=status.HTTP_302_FOUND,
+    response_class=RedirectResponse,
+    description="Starts GitHub sign-in using PKCE S256 and a temporary HttpOnly cookie.",
+)
+async def github_login(
+    request: Request, client: GitHubOAuthDep, settings: GitHubSettingsDep
+) -> RedirectResponse:
+    response = await client.authorize_redirect(request, str(settings.redirect_uri))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get(
+    "/github/callback",
+    status_code=status.HTTP_303_SEE_OTHER,
+    response_class=RedirectResponse,
+    description="Completes GitHub sign-in and redirects to the configured frontend.",
+    responses={
+        status.HTTP_303_SEE_OTHER: {
+            "description": "Frontend redirect after sign-in or a controlled OAuth error."
+        }
+    },
+)
+async def github_callback(
+    profile: GitHubProfileDep,
+    service: AuthServiceDep,
+    settings: AuthSettingsDep,
+    github_settings: GitHubSettingsDep,
+) -> RedirectResponse:
+    refresh_token = await service.login_with_github(profile)
+    response = RedirectResponse(
+        str(github_settings.frontend_redirect_uri),
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+    set_refresh_cookie(response, refresh_token.get_secret_value(), settings)
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @router.post(

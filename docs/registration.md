@@ -40,8 +40,9 @@ Refresh Token или хеша токена. Access Token содержит UUID �
 3. Если запись не создана из-за занятого username, репозиторий вызывает
    существующий `ConflictError`. Имена сравниваются без учёта регистра;
    существующие пароль и GitHub ID не изменяются.
-4. Генерируется Refresh Token, его SHA-256 и срок сохраняются через
-   `uow.refresh_tokens`. Выпускается JWT RS256.
+4. Общий `AuthService._create_refresh_token` генерирует Refresh Token,
+   сохраняет его SHA-256 и срок через `uow.refresh_tokens`, возвращает SecretStr
+   без commit. Затем `_create_session` выпускает JWT RS256.
 5. Формируется внутренний `SessionTokens`, затем выполняется явный
    `await uow.commit()`. HTTP-слой получает токены и формирует cookie/JSON.
 

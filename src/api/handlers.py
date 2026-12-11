@@ -3,10 +3,11 @@ from collections.abc import Mapping
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
 
+from core.dependencies import get_github_settings
 from core.exceptions import (
     ApplicationError,
     AuthenticationError,
@@ -118,7 +119,16 @@ async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONR
     return _error_response(exc.status_code, headers=exc.headers)
 
 
-async def github_error_handler(_request: Request, exc: GitHubError) -> JSONResponse:
+async def github_error_handler(
+    request: Request, exc: GitHubError
+) -> JSONResponse | RedirectResponse:
+    if request.url.path == "/api/v1/auth/github/callback":
+        frontend_uri = str(get_github_settings().frontend_redirect_uri)
+        return RedirectResponse(
+            f"{frontend_uri}?oauth_error={exc.reason.value}",
+            status_code=status.HTTP_303_SEE_OTHER,
+            headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"},
+        )
     errors = {
         GitHubOAuthError.ACCESS_DENIED: (403, "GitHub sign-in was cancelled."),
         GitHubOAuthError.INVALID_STATE: (

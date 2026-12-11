@@ -1,6 +1,6 @@
 # API-контракт Auth Service
 
-**Реализованы регистрация, вход по паролю, refresh, logout, /me, начало GitHub-входа, управление и внутренняя проверка API Keys, /health и /ready.**
+**Реализованы регистрация, вход по паролю, refresh, logout, /me, GitHub-вход, управление и внутренняя проверка API Keys, /health и /ready.**
 
 `POST /api/v1/auth/register` создаёт пользователя и сессию, возвращает
 Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` проверяет
@@ -14,10 +14,10 @@ Access Token и HttpOnly Refresh cookie. `POST /api/v1/auth/login` провер�
 `DELETE /api/v1/api-keys/{id}` отзывает собственный ключ по JWT.
 `POST /internal/api-keys/verify` проверяет API Key по сервисному Bearer-токену.
 `GET /api/v1/auth/github/login` начинает OAuth через редирект на GitHub.
-Callback и завершение GitHub-входа остаются планом.
+`GET /api/v1/auth/github/callback` завершает вход, устанавливает Refresh cookie
+и перенаправляет во Frontend.
 Интеграционное согласование DTO, issuer/audience и браузерных параметров
-с Frontend/Link Service ещё впереди; GitHub OAuth ниже разделяет подключённое
-начало входа и контракт будущего callback. Подробности — в [регистрации](registration.md)
+с Frontend/Link Service ещё впереди; GitHub OAuth описан ниже. Подробности — в [регистрации](registration.md)
 и [входе по паролю](login.md), проверка JWT и `/me` — в
 [авторизации](authentication.md), ротация — в [обновлении сессии](refresh.md),
 выход — в [завершении сессии](logout.md).
@@ -115,7 +115,7 @@ JSON-ответ должен передавать токен клиенту.
 | `DELETE /api/v1/api-keys/{id}` | JWT | UUID в пути | 204, ключ становится недействительным | Реализован |
 | `POST /internal/api-keys/verify` | Межсервисная аутентификация | `VerifyApiKeyRequest` | 200, `VerifyApiKeyResponse` | Реализован |
 | `GET /api/v1/auth/github/login` | Публичный | Без тела | 302, переход на GitHub с state и PKCE S256 | Реализован |
-| `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | План |
+| `GET /api/v1/auth/github/callback` | Публичный callback | Query-параметры OAuth | 303, cookie с Refresh Token и переход во Frontend | Реализован |
 
 API Keys не заменяют JWT для управления ключами и вызова `/auth/me`:
 для этих endpoints в ТЗ явно задан JWT. Scopes у API Keys отсутствуют.
@@ -178,14 +178,14 @@ API Keys не заменяют JWT для управления ключами и
 
 Статус: конфигурация и внутренние DTO добавлены в части 1 задачи #8;
 SessionMiddleware — в части 2, стандартный OAuth-клиент Authlib и получение
-профиля — в части 3. В части 4 подключён `/github/login`;
-`/github/callback` ещё **не реализован**. Описание завершения входа ниже
-остаётся контрактом будущих частей.
+профиля — в части 3. В части 4 подключён `/github/login`,
+в части 6 — `/github/callback`. Оба маршрута реализованы;
+реальный GitHub OAuth App ещё не проверялся.
 
 В части 5 реализован сервис `AuthService.login_with_github`: он получает
 профиль, атомарно создаёт/получает пользователя по числовому GitHub ID
 и сохраняет наш Refresh Token. Метод возвращает SecretStr, JWT не выпускает.
-Публичного callback ещё нет; подключение сервиса и установка cookie — часть 6.
+Callback вызывает этот сервис и устанавливает cookie только после успешного commit.
 
 - `GET /api/v1/auth/github/login` — переход браузера, без JSON-тела и JWT;
   создаёт временную OAuth-секцию session и возвращает 302 на GitHub с
@@ -195,8 +195,11 @@ SessionMiddleware — в части 2, стандартный OAuth-клиент
   сохраняется. Для начала входа не нужны JWT, CSRF-заголовок или БД;
   внешний HTTP-запрос к GitHub на этом шаге не выполняется.
 - `GET /api/v1/auth/github/callback` — возвращаемые GitHub query-параметры
-  `state` и `code` либо `state` и `error`. При корректной попытке код
-  обменивается с PKCE; создаётся наша Refresh cookie и возвращается 303
+  `state` и `code` либо `state` и `error`: каждый параметр непустой и указан
+  ровно один раз, code и error взаимоисключающие. Сначала проверяется state,
+  в том числе при отмене. Неверные параметры отклоняются до GitHub HTTP
+  и создания сервиса/UoW. При корректной попытке код обменивается с PKCE;
+  создаётся наша Refresh cookie и возвращается 303
   на `GITHUB_FRONTEND_REDIRECT_URI` без токенов в URL.
 - Frontend после успешного перехода вызывает `POST /api/v1/auth/refresh`
   с `credentials: include`, разрешённым Origin и `X-CSRF-Protection: 1`.
@@ -209,9 +212,13 @@ SessionMiddleware — в части 2, стандартный OAuth-клиент
   существующий безопасный 500 в формате `ErrorResponse`.
 - OAuth GET-запросы защищаются session/state и PKCE; требовать от перехода
   с GitHub браузерный заголовок `X-CSRF-Protection` не предполагается.
-- Для callback предусмотрены `Cache-Control: no-store` и
-  `Referrer-Policy: no-referrer`, исключение чувствительных query-параметров
-  из access logs. Это требования к части 6, не уже подключённые заголовки.
+- Успешный и контролируемый ошибочный 303 содержат `Cache-Control: no-store`
+  и `Referrer-Policy: no-referrer`. Запись указанного state удаляется через
+  Authlib при обработке попытки, в том числе при отмене и ошибках.
+  Неверный state не удаляет другую действующую попытку.
+- По решению пользователя нет дополнительного callback middleware или
+  маскирования логов. Стандартный access log Uvicorn сохраняет query code/state.
+  Дополнительные заголовки callback не гарантируются на необработанном 500.
 
 Значения `oauth_error` определены в `GitHubOAuthError`:
 
@@ -223,9 +230,8 @@ SessionMiddleware — в части 2, стандартный OAuth-клиент
 | `provider_unavailable` | Таймаут, недоступность, rate limit или некорректный ответ GitHub |
 
 Frontend отображает собственный текст по коду. С части 3 адаптер использует
-GitHubError с enum-причиной и отдельным JSON-handler. При подключении callback
-он будет преобразовывать контролируемые ошибки в описанные выше 303;
-публичного callback пока нет. Подробности — в [ошибках](errors.md).
+GitHubError с enum-причиной и отдельным handler. На callback он преобразует
+контролируемые ошибки в описанные выше 303; на других маршрутах возвращает JSON. Подробности — в [ошибках](errors.md).
 
 Внутренние DTO в [schemas/github.py](../src/schemas/github.py):
 

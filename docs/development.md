@@ -512,8 +512,7 @@ callback, согласованность PKCE и cookie, no-store, отсутс�
 scopes, игнорирование параметров подмены и сохранение Refresh cookie.
 OpenAPI описывает публичный 302 без JSON-тела и обязательной авторизации.
 Провайдеры БД/JWT/профиля и внешний HTTP заменены отказом при обращении:
-начало входа их не использует. Завершение входа в этом этапе не проверяется,
-поскольку публичный callback ещё не подключён.
+начало входа их не использует. Завершение входа проверяется отдельным набором callback.
 
 ## Проверки GitHub-пользователя и локальной сессии
 
@@ -529,3 +528,23 @@ RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_github_auth_postgres.py -
 проверяется rollback, при реальной коллизии хеша — сохранность старой сессии
 и отсутствие нового пользователя. JWT в GitHub-методе не выпускается.
 GitHub HTTP не нужен: сервис получает уже проверенный DTO профиля.
+
+## Проверки GitHub callback
+
+```bash
+uv run --locked pytest tests/test_github_callback.py -q
+RUN_POSTGRES_TESTS=1 uv run --locked pytest tests/test_github_callback_postgres.py -q
+```
+
+Проверяется реальная ручка с Authlib и MockTransport: успех, Refresh cookie,
+303 на фиксированный Frontend, no-store/no-referrer, отмена, отсутствующие,
+пустые и дублирующиеся параметры, неверный state, другой браузер, подмена
+cookie, обычный повтор callback и ошибки GitHub. Отказы до получения профиля
+не создают сервис/UoW. При ошибке БД сохраняется обычный JSON 500.
+Дополнительного middleware и маскирования access logs нет по решению
+пользователя: стандартные логи Uvicorn содержат query callback.
+
+PostgreSQL-набор проходит callback → refresh с ротацией → JWT → /me → logout,
+проверяет повторный вход с тем же GitHub ID и реальный конфликт хеша токена:
+новый аккаунт откатывается, прежняя сессия сохраняется. GitHub заменён HTTP-моком;
+реальный OAuth App этими тестами не проверяется.

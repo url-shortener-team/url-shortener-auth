@@ -7,6 +7,7 @@ from core.dependencies import (
     AuthSettingsDep,
     CurrentUserDep,
     GitHubOAuthDep,
+    GitHubProfileDep,
     GitHubSettingsDep,
     RefreshTokenDep,
     require_csrf,
@@ -38,6 +39,33 @@ async def github_login(
 ) -> RedirectResponse:
     response = await client.authorize_redirect(request, str(settings.redirect_uri))
     response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@router.get(
+    "/github/callback",
+    status_code=status.HTTP_303_SEE_OTHER,
+    response_class=RedirectResponse,
+    description="Completes GitHub sign-in and redirects to the configured frontend.",
+    responses={
+        status.HTTP_303_SEE_OTHER: {
+            "description": "Frontend redirect after sign-in or a controlled OAuth error."
+        }
+    },
+)
+async def github_callback(
+    profile: GitHubProfileDep,
+    service: AuthServiceDep,
+    settings: AuthSettingsDep,
+    github_settings: GitHubSettingsDep,
+) -> RedirectResponse:
+    refresh_token = await service.login_with_github(profile)
+    response = RedirectResponse(
+        str(github_settings.frontend_redirect_uri),
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+    set_refresh_cookie(response, refresh_token.get_secret_value(), settings)
+    response.headers["Referrer-Policy"] = "no-referrer"
     return response
 
 

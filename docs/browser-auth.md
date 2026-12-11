@@ -134,3 +134,22 @@ uv run --locked pytest tests/test_browser_auth.py tests/test_exception_handlers.
 установку/замену/удаление cookie, единый провайдер настроек и отказ создания
 приложения при неверной auth-конфигурации.
 PostgreSQL и ключи JWT им не нужны.
+
+## Вход через GitHub
+
+Браузер переходит на `GET /api/v1/auth/github/login`, затем GitHub возвращает
+его на `/github/callback`. Эти переходы защищаются session/state и PKCE;
+заголовок X-CSRF-Protection на GET-переходах не требуется.
+Callback получает профиль через зависимость, сохраняет локального пользователя
+и Refresh Token одной транзакцией, ставит HttpOnly Refresh cookie и отвечает
+303 на фиксированный Frontend URL. В URL нет наших токенов.
+Frontend вызывает обычный `POST /api/v1/auth/refresh` с credentials: include,
+разрешённым Origin и X-CSRF-Protection: 1. Этот вызов ротирует Refresh Token
+с новым сроком семь дней и возвращает JWT для хранения в памяти.
+
+Контролируемая ошибка возвращает 303 с безопасным oauth_error без новой сессии;
+ошибки БД/приложения сохраняют общий JSON 500. Успешный и контролируемый
+ошибочный редиректы содержат no-store/no-referrer прямо из ручки/handler.
+По решению пользователя новых middleware и фильтров логов нет, стандартный
+access log Uvicorn содержит query callback. Подробности и ограничения cookie —
+в [GitHub OAuth](github-oauth.md).

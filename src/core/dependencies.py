@@ -74,7 +74,20 @@ GitHubOAuthDep = Annotated[StarletteOAuth2App, Depends(get_github_oauth)]
 
 
 async def get_github_profile(request: Request, client: GitHubOAuthDep) -> GitHubProfile:
+    states = request.query_params.getlist("state")
+    state = states[0] if len(states) == 1 else ""
     try:
+        if not state or not await client.framework.get_state_data(
+            request.session, state
+        ):
+            raise GitHubError(reason=GitHubOAuthError.INVALID_STATE)
+        codes = request.query_params.getlist("code")
+        errors = request.query_params.getlist("error")
+        if not (
+            (len(codes) == 1 and bool(codes[0]) and not errors)
+            or (len(errors) == 1 and bool(errors[0]) and not codes)
+        ):
+            raise GitHubError(reason=GitHubOAuthError.AUTHENTICATION_FAILED)
         token = await client.authorize_access_token(request)
         if not isinstance(token.get("access_token"), str) or not token["access_token"]:
             raise GitHubError(reason=GitHubOAuthError.PROVIDER_UNAVAILABLE)
@@ -105,6 +118,8 @@ async def get_github_profile(request: Request, client: GitHubOAuthDep) -> GitHub
         raise GitHubError(reason=reason) from None
     except RequestError, ValueError, TypeError:
         raise GitHubError(reason=GitHubOAuthError.PROVIDER_UNAVAILABLE) from None
+    finally:
+        await client.framework.clear_state_data(request.session, state)
 
 
 GitHubProfileDep = Annotated[GitHubProfile, Depends(get_github_profile)]

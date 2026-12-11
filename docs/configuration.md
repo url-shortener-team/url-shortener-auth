@@ -47,7 +47,7 @@ Alembic использует те же `DatabaseSettings`; отдельный UR
 Все обязательные `GITHUB_*` должны быть заданы до импорта `main:app`, в том
 числе для запуска без Docker. Некорректная конфигурация останавливает сборку
 приложения. Это проверка настроек, без подключения к GitHub или PostgreSQL.
-Начало входа подключено в `/api/v1/auth/github/login`; callback пока не реализован.
+Подключены `/api/v1/auth/github/login` и `/api/v1/auth/github/callback`.
 
 | Переменная | По умолчанию | Валидация и назначение |
 | --- | --- | --- |
@@ -298,6 +298,7 @@ HTTP-зависимости получают AuthSettings через DI. Пос�
 `JWTSettings` подключён к регистрации через JWTManagerDep. `AuthSettings`
 подключён к фабрике и браузерному HTTP-слою.
 `GitHubSettings` и кешируемый провайдер подключены к SessionMiddleware;
-Начало входа использует GITHUB_REDIRECT_URI, callback добавляется в части 6 задачи #8.
+начало входа использует GITHUB_REDIRECT_URI, callback перенаправляет на
+GITHUB_FRONTEND_REDIRECT_URI. Эти URL берутся только из настроек.
 Использование фабрик PostgreSQL описано
 в [слое подключения](database.md).

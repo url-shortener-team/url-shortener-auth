@@ -127,8 +127,15 @@ MismatchingStateError преобразуется в invalid_state; отказ о
 authentication_failed; ошибка клиента/провайдера, rate limit, таймаут,
 невалидный JSON/профиль — в provider_unavailable. GitHub API 401 также даёт
 authentication_failed. Логи Authlib ограничены WARNING: DEBUG содержит verifier.
-Публичных OAuth-endpoints пока нет. После подключения callback контролируемые
-ошибки будут передаваться Frontend через oauth_error и 303 по API-контракту.
+На публичном `/api/v1/auth/github/callback` этот же handler передаёт
+контролируемые ошибки Frontend через oauth_error и 303 по API-контракту,
+с no-store/no-referrer. URL берётся из кешируемого get_github_settings
+в core/dependencies.py; настройки в app.state не сохраняются.
+Таблица выше описывает JSON-ответы на остальных маршрутах.
+State проверяется и при отмене; запись попытки удаляется через Authlib.
+Необработанные ошибки БД/приложения возвращают прежний JSON 500.
+По решению пользователя дополнительный middleware и фильтры логов
+не добавляются: стандартный access log Uvicorn содержит query callback.
 
 | HTTP | Код | Сообщение |
 | --- | --- | --- |

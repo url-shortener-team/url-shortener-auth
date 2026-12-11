@@ -8,8 +8,9 @@ JWT, Refresh Tokens и API Keys. Полная функциональность �
 Для GitHub OAuth подготовлены конфигурация, профиль DTO, SessionMiddleware
 и стандартная интеграция Authlib. В api/auth.py подключён GET /api/v1/auth/github/login,
 который вызывает authorize_redirect; на этом шаге нет бизнес-операций с БД.
-Сервис локальной авторизации GitHub реализован в части 5, callback остаётся
-следующей частью задачи. AuthService.login_with_github получает GitHubProfile
+Сервис локальной авторизации GitHub реализован в части 5; в части 6
+GET /api/v1/auth/github/callback получает GitHubProfileDep, вызывает сервис,
+ставит Refresh cookie и возвращает 303 во Frontend после commit. AuthService.login_with_github получает GitHubProfile
 и через открытый UoW атомарно сохраняет пользователя и Refresh Token.
 Репозиторий выполняет UPSERT по github_user_id; имя нового аккаунта задаёт
 сервис как github:<id>. Наш JWT выдаст последующий обычный refresh.
@@ -27,7 +28,13 @@ get_github_oauth/GitHubOAuthDep регистрируют StarletteOAuth2App с P
 Провайдер get_github_profile и алиас GitHubProfileDep в core/dependencies.py
 получают профиль через библиотечные authorize_access_token/userinfo
 и возвращают GitHubProfile с id/login, не обращаясь к БД.
-Бизнес-сервисам будет передаваться DTO, а не Request. Ручные state/PKCE helpers
+Бизнес-сервис получает DTO, а не Request. Проверка параметров и завершение
+попытки через библиотечные get_state_data/clear_state_data находятся в
+GitHubProfileDep. GitHubError-handler возвращает безопасный код редиректом
+на callback; ошибки БД сохраняют общий JSON 500.
+Заголовки no-store/no-referrer задаются прямо на редиректах, без нового
+middleware. По решению пользователя фильтры/маскирование логов не добавляются;
+access logs Uvicorn содержат query callback. Ручные state/PKCE helpers
 и OAuthSessionData удалены; своих OAuth-клиентов и подклассов Authlib нет.
 
 ## Структура исходников

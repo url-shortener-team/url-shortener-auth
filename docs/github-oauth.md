@@ -1,11 +1,14 @@
 # GitHub OAuth
 
-Статус на **11.12.2026**: части 1–5 закоммичены пользователем
-(`7b58b5f`, `4ffb488`, `d957684`, `db30a8a`, `2b521e6`), часть 6 подготовлена для проверки. По уточнению
+Статус на **11.12.2026**: части 1–6 закоммичены пользователем
+(`7b58b5f`, `4ffb488`, `d957684`, `db30a8a`, `2b521e6`, `cb68544`),
+часть 7 проверена и подготовлена для коммита. По уточнению
 пользователя OAuth реализуется стандартной интеграцией **Authlib** со Starlette.
 Подключены `GET /api/v1/auth/github/login` и `/github/callback`:
 callback сохраняет локальную сессию и возвращает браузер во Frontend.
-Сценарии проверены с подменой GitHub; реальный OAuth App ещё не проверялся.
+Автотесты используют подмену GitHub. Ручную проверку с настоящим OAuth App
+пользователь подтвердил 11.12.2026; временный тестовый Frontend удалён.
+Он не является частью поставки Auth Service.
 После каждого этапа разработка останавливается для проверки пользователя;
 коммиты делает пользователь.
 
@@ -164,14 +167,14 @@ GitHub должен отклонять повторный обмен одног�
    по числовому GitHub ID, новый username `github:<id>`, аккаунт без пароля,
    конкурентный UPSERT и атомарное сохранение пользователя/Refresh Token
    через UoW. GitHub login не используется для генерации имени.
-6. **GET /api/v1/auth/github/callback — готово для проверки.** Подключены
+6. **GET /api/v1/auth/github/callback — закоммичено.** Подключены
    получение профиля, локальный пользователь и сессия, проверка параметров,
    отмена, Refresh cookie и 303 на фиксированный Frontend URL. Успех — без
    токенов в URL; контролируемые ошибки — безопасный oauth_error.
    Попытка завершается при отмене и ошибках. No-store/no-referrer задаются
    прямо на редиректах; дополнительный middleware и фильтры логов исключены
    пользователем. Frontend получает JWT через обычный refresh.
-7. **Итоговая проверка.** Первый/повторный вход, конфликты, ошибки и отмена,
+7. **Итоговая проверка — выполнена.** Первый/повторный вход, конфликты, ошибки и отмена,
    конкуренция, rollback, отсутствие секретов, сквозной HTTP/PostgreSQL-набор
    и инструкция проверки с настоящим OAuth App.
 
@@ -196,7 +199,102 @@ refresh адрес Frontend должен быть в AUTH_ALLOWED_ORIGINS.
 После callback браузер получает Refresh cookie и переходит на настроенный
 Frontend URL. Frontend вызывает refresh с credentials, разрешённым Origin
 и `X-CSRF-Protection: 1`; при oauth_error показывает ошибку по безопасному коду.
-Подробная итоговая инструкция проверки с настоящим OAuth App — часть 7.
+Для воспроизводимой проверки без отдельного Frontend можно временно указать:
+
+```dotenv
+AUTH_ALLOWED_ORIGINS=["http://127.0.0.1:8000"]
+AUTH_COOKIE_SECURE=false
+GITHUB_COOKIE_SECURE=false
+GITHUB_REDIRECT_URI=http://127.0.0.1:8000/api/v1/auth/github/callback
+GITHUB_FRONTEND_REDIRECT_URI=http://127.0.0.1:8000/docs
+```
+
+В OAuth App укажи тот же callback URL. Используй действительную RSA-пару
+JWT_PRIVATE_KEY/JWT_PUBLIC_KEY, а не заглушки: команды генерации — в
+[создании JWT-ключей](cryptography.md#создание-ключей-для-окружения).
+Для этого варианта APP_DOCS_ENABLED должен быть true.
+При локальном запуске перезапусти команду start.py; при изменении environment
+в Compose пересоздай Auth:
+
+```bash
+docker compose up -d --no-deps --force-recreate auth-service
+```
+
+## Ручная проверка настоящего OAuth App
+
+1. Убедись, что `/health` и `/ready` возвращают 200. Они не проверяют
+   корректность JWT-ключей: 500 с `JWT keys must contain valid, unencrypted PEM data`
+   на входе означает неверные JWT-переменные, а не отказ GitHub.
+2. Открой `http://127.0.0.1:8000/api/v1/auth/github/login` в браузере
+   и подтверди вход на GitHub. Браузер вернётся на `/docs` без наших токенов
+   в URL. В DevTools → Application → Cookies появится HttpOnly Refresh cookie;
+   использованная OAuth-cookie удалится.
+3. На странице `/docs` выполни в консоли браузера следующий код. Origin
+   выставляется браузером; refresh выполняется один раз и ротирует cookie.
+
+```javascript
+const response = await fetch("/api/v1/auth/refresh", {
+  method: "POST",
+  credentials: "include",
+  headers: { "X-CSRF-Protection": "1" }
+});
+const tokens = await response.json();
+console.log("refresh:", response.status);
+const me = await fetch("/api/v1/auth/me", {
+  headers: { Authorization: `Bearer ${tokens.access_token}` }
+});
+console.log("me:", me.status, await me.json());
+```
+
+4. Ожидаются два ответа 200 и пользователь с UUID и username `github:<id>`.
+   Повтори вход через `/github/login` и получение `/me`: UUID должен сохраниться.
+5. Если GitHub показывает экран согласия, нажми отмену: Frontend-адрес должен
+   получить `oauth_error=access_denied`. Для запроса callback без session/state
+   ожидается `oauth_error=invalid_state`. Новая сессия при этих отказах не создаётся;
+   ранее действующая Refresh cookie сохраняется.
+6. Для завершения сессии вызови logout из той же консоли:
+
+```javascript
+await fetch("/api/v1/auth/logout", {
+  method: "POST",
+  credentials: "include",
+  headers: { "X-CSRF-Protection": "1" }
+}).then(response => console.log("logout:", response.status));
+```
+
+Ожидается 204 и удаление Refresh cookie. Следующий refresh должен вернуть 401.
+Ранее выданный JWT остаётся действительным до exp — это текущая модель
+[завершения сессии](logout.md). При `oauth_error` Frontend отображает свой текст
+по коду и не считает вход успешным.
+
+## Итоговая сверка задачи #8
+
+| Сценарий | Проверка |
+| --- | --- |
+| Первый/повторный вход и неизменяемый GitHub ID | [Сервис и PostgreSQL](../tests/test_github_auth_postgres.py), [публичный callback](../tests/test_github_callback_postgres.py) |
+| Числовой парольный username, смена/reuse GitHub login, сохранность существующего аккаунта | [Сервис и PostgreSQL](../tests/test_github_auth_postgres.py) |
+| Конкурентный первый вход: один пользователь, два независимых токена | [Конкурентный UPSERT](../tests/test_github_auth_postgres.py) |
+| PKCE S256, обмен кода, отсутствие дополнительных scopes, безопасный профиль | [Настоящий Authlib с MockTransport](../tests/test_github_oauth.py) |
+| Отмена, неверные параметры, таймаут/ошибка GitHub, отсутствие новой сессии | [Публичный callback](../tests/test_github_callback.py) |
+| Истёкшая cookie и перезапуск с прежним/другим ключом подписи | [Публичный callback](../tests/test_github_callback.py) |
+| Подмена cookie, другой браузер, обычный повтор и replay старой копии | [HTTP session](../tests/test_github_oauth_http.py), [callback](../tests/test_github_callback.py) |
+| Отмена/ошибка нового входа сохраняет ранее действующую сессию | [Публичный callback и PostgreSQL](../tests/test_github_callback_postgres.py) |
+| Rollback пользователя и токена при сбое/коллизии хеша | [Сервис](../tests/test_github_auth_postgres.py), [публичный callback](../tests/test_github_callback_postgres.py) |
+| Callback → refresh → JWT → /me → logout | [Сквозная проверка с PostgreSQL](../tests/test_github_callback_postgres.py) |
+| Настоящий GitHub OAuth App | Ручная проверка подтверждена пользователем 11.12.2026 |
+
+Описание [issue #8](https://github.com/url-shortener-team/url-shortener-auth/issues/8)
+содержит исходные формулировки. При итоговой оценке действуют последующие
+прямые уточнения пользователя: username `github:<id>` вместо подбора суффиксов;
+подписанная cookie вместо серверного хранилища и строгой одноразовости state;
+стандартные access logs с query code/state без добавления маскирующих фильтров.
+Ограничение replay описано выше. Изменять эти решения в рамках проверки не требуется.
+
+Итоговый прогон 11.12.2026: **717 тестов прошли**, один Compose-тест исключён
+согласно локальному назначению Compose. Ruff, форматирование, строгий mypy
+и локальные ссылки документации проверены. Согласованный объём задачи #8
+реализован и проверен; коммит заключительного этапа делает пользователь.
+Команды прогона — в [документации разработки](development.md#итоговая-проверка-github-oauth).
 
 Источники: [Authlib Starlette](https://docs.authlib.org/en/stable/oauth2/client/web/starlette.html),
 [Authlib Web Clients](https://docs.authlib.org/en/stable/oauth2/client/web/index.html),

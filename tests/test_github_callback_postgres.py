@@ -27,7 +27,7 @@ CALLBACK = "/api/v1/auth/github/callback"
 
 @pytest.fixture
 def provider() -> SimpleNamespace:
-    return SimpleNamespace(github_id=123, github_login="Alice")
+    return SimpleNamespace(github_id=123, github_login="Alice", unavailable=False)
 
 
 @pytest.fixture
@@ -45,7 +45,9 @@ async def client(
         remote = get_github_oauth(get_github_settings())
         remote.client_kwargs["transport"] = MockTransport(
             lambda request: (
-                Response(
+                Response(503, json={"message": "example-provider-failure"})
+                if provider.unavailable
+                else Response(
                     200,
                     json={
                         "access_token": "example-provider-token",
@@ -132,6 +134,42 @@ async def test_repeated_callback_creates_session_for_same_github_id(
         tokens = (await session.scalars(select(RefreshToken))).all()
         assert user.username == "github:123"
         assert len(tokens) == 2 and all(token.user_id == user.id for token in tokens)
+
+
+@pytest.mark.parametrize(
+    "reason", ["access_denied", "invalid_state", "provider_unavailable"]
+)
+async def test_failed_new_login_preserves_existing_session(
+    client: AsyncClient,
+    postgres_engine: AsyncEngine,
+    provider: SimpleNamespace,
+    reason: str,
+) -> None:
+    assert (await complete_login(client, "first-code")).status_code == 303
+    original_refresh = client.cookies.get("refresh_token")
+    provider.github_id, provider.github_login = 456, "Bob"
+    started = await client.get(LOGIN)
+    state = parse_qs(urlparse(started.headers["location"]).query)["state"][0]
+    params = {"state": state, "code": "second-code"}
+    if reason == "access_denied":
+        params = {"state": state, "error": "access_denied"}
+    elif reason == "invalid_state":
+        params["state"] = "wrong-state"
+    else:
+        provider.unavailable = True
+    response = await client.get(CALLBACK, params=params)
+    assert response.status_code == 303
+    assert response.headers["location"] == (
+        f"{get_github_settings().frontend_redirect_uri}?oauth_error={reason}"
+    )
+    assert "refresh_token" not in response.headers.get("set-cookie", "")
+    assert client.cookies.get("refresh_token") == original_refresh
+    async with create_session_factory(postgres_engine)() as session:
+        assert await session.scalar(select(func.count()).select_from(User)) == 1
+        token = (await session.scalars(select(RefreshToken))).one()
+        assert token.revoked_at is None
+        assert token.token_hash == hash_refresh_token(original_refresh)
+    assert (await client.post("/api/v1/auth/refresh")).status_code == 200
 
 
 async def test_callback_database_failure_rolls_back_new_account_and_preserves_old_session(

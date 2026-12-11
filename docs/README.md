@@ -17,7 +17,7 @@
 | [Обновление сессии](refresh.md) | Для POST /api/v1/auth/refresh, ротации токена, срока и конкурентных запросов |
 | [Завершение сессии](logout.md) | Для POST /api/v1/auth/logout, отзыва текущего токена и удаления cookie |
 | [API Keys](api-keys.md) | Для создания, списка, отзыва и внутренней проверки с сервисным Bearer-токеном |
-| [GitHub OAuth](github-oauth.md) | Для стандартного Authlib-клиента, session/PKCE, получения профиля, ошибок и плана подключения ручек |
+| [GitHub OAuth](github-oauth.md) | Для Authlib, session/PKCE, login/callback, итоговой матрицы и ручной проверки настоящего OAuth App |
 | [PostgreSQL](database.md) | Для настройки подключения, работы с фабриками и изучения ORM-моделей |
 | [Миграции](migrations.md) | Для применения, отката и создания миграций Alembic только в `auth` |
 | [Docker и запуск](docker.md) | Для Compose с PostgreSQL, сборки образа и автоматических миграций |

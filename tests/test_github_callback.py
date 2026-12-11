@@ -1,3 +1,4 @@
+import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlparse
@@ -6,14 +7,17 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import MockTransport, ReadTimeout, Response
+from itsdangerous import TimestampSigner
 from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 
+from core.config import Settings
 from core.dependencies import (
     get_auth_service,
     get_github_oauth,
     get_github_settings,
 )
+from main import create_app
 
 API = "https://auth.example.test"
 LOGIN = "/api/v1/auth/github/login"
@@ -190,6 +194,77 @@ def test_callback_requires_cookie_from_starting_browser(
         )
     assert_redirect_error(response, "invalid_state")
     assert service.constructed == 0
+
+
+def test_expired_cookie_rejects_public_callback_before_provider_or_service(
+    application: FastAPI, service: SimpleNamespace, provider: SimpleNamespace
+) -> None:
+    settings = get_github_settings()
+    with TestClient(application, base_url=API, follow_redirects=False) as first:
+        state = begin(first)
+        cookie = first.cookies.get(settings.cookie_name)
+
+    class ExpiredSigner(TimestampSigner):
+        def get_timestamp(self) -> int:
+            return int(time.time()) - settings.state_ttl_seconds - 1
+
+    expired = (
+        ExpiredSigner(settings.session_secret_key.get_secret_value())
+        .sign(cookie.rsplit(".", 2)[0].encode())
+        .decode()
+    )
+    with TestClient(application, base_url=API, follow_redirects=False) as client:
+        response = client.get(
+            CALLBACK,
+            params={"state": state, "code": "example-code"},
+            headers={"Cookie": f"{settings.cookie_name}={expired}"},
+        )
+    assert_redirect_error(response, "invalid_state")
+    assert provider.requests == []
+    assert service.constructed == 0
+
+
+@pytest.mark.parametrize("same_key", [True, False])
+def test_public_callback_after_restart_requires_same_signing_key(
+    application: FastAPI,
+    service: SimpleNamespace,
+    provider: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    same_key: bool,
+) -> None:
+    settings = get_github_settings()
+    with TestClient(application, base_url=API, follow_redirects=False) as first:
+        state = begin(first)
+        cookie = first.cookies.get(settings.cookie_name)
+    if not same_key:
+        monkeypatch.setenv(
+            "GITHUB_SESSION_SECRET_KEY", "different-session-signing-key-for-tests-only"
+        )
+    get_github_settings.cache_clear()
+    try:
+        restarted = create_app(Settings(_env_file=None, app_debug=False))
+        restarted.dependency_overrides.update(application.dependency_overrides)
+        with TestClient(restarted, base_url=API, follow_redirects=False) as client:
+            response = client.get(
+                CALLBACK,
+                params={"state": state, "code": "example-code"},
+                headers={"Cookie": f"{settings.cookie_name}={cookie}"},
+            )
+            if same_key:
+                assert response.status_code == 303
+                assert response.headers["location"] == str(
+                    settings.frontend_redirect_uri
+                )
+                assert client.cookies.get("refresh_token") == "example-refresh-token"
+                assert client.cookies.get(settings.cookie_name) is None
+                service.login_with_github.assert_awaited_once()
+                assert len(provider.requests) == 2
+            else:
+                assert_redirect_error(response, "invalid_state")
+                assert service.constructed == 0
+                assert provider.requests == []
+    finally:
+        get_github_settings.cache_clear()
 
 
 @pytest.mark.parametrize(
